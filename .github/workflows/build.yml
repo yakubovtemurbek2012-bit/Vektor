@@ -1,8 +1,6 @@
 name: Vektor APK
-
 on:
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -12,41 +10,78 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
-
       - name: Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
+      - name: Imzo kaliti
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+        run: |
+          echo "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > TMessagesProj/config/release.keystore
+          keytool -list -keystore TMessagesProj/config/release.keystore -storepass "$KEY_PASS" -alias vektor > /dev/null
+          sed -i '/^RELEASE_KEY_PASSWORD=/d; /^RELEASE_KEY_ALIAS=/d; /^RELEASE_STORE_PASSWORD=/d' gradle.properties
+      - name: Vektor nomi va paket
+        run: |
+          sed -i 's/^APP_PACKAGE=.*/APP_PACKAGE=uz.vektor.app/' gradle.properties
+          sed -i '/applicationIdSuffix ".beta"/d' TMessagesProj_App/build.gradle
+          S=TMessagesProj/src/main/res/values/strings.xml
+          sed -i 's|<string name="AppName">[^<]*</string>|<string name="AppName">Vektor</string>|' $S
+          sed -i 's|<string name="AppNameBeta">[^<]*</string>|<string name="AppNameBeta">Vektor</string>|' $S
+          sed -i 's/android:accountType="org.telegram.messenger"/android:accountType="uz.vektor.app"/' TMessagesProj/src/main/res/xml/auth.xml TMessagesProj/src/main/res/xml/sync_contacts.xml
+          sed -i 's/android:targetPackage="org.telegram.messenger"/android:targetPackage="uz.vektor.app"/' TMessagesProj/src/main/res/xml/auth_menu.xml
+          sed -i 's/"org\.telegram\.messenger"/"uz.vektor.app"/g' TMessagesProj/src/main/java/org/telegram/messenger/ContactsController.java
+      - name: Vektor logotipi
+        run: |
+          R=TMessagesProj/src/main/res
+          cat > $R/drawable/vektor_v.xml <<'XML'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:pathData="M34,39 L52,72 L74,36"
+                  android:strokeColor="#A855F7" android:strokeWidth="11"
+                  android:strokeLineCap="round" android:strokeLineJoin="round" />
+              <path android:pathData="M62,37 L75,34 L78,47"
+                  android:strokeColor="#A855F7" android:strokeWidth="7"
+                  android:strokeLineCap="round" android:strokeLineJoin="round" />
+          </vector>
+          XML
+          for f in ic_launcher ic_launcher_round; do
+          cat > $R/mipmap-anydpi-v26/$f.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/vektor_bg" />
+              <foreground android:drawable="@drawable/vektor_v" />
+              <monochrome android:drawable="@drawable/vektor_v" />
+          </adaptive-icon>
+          XML
+          done
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="vektor_bg">#141018</color></resources>\n' > $R/values/vektor_colors.xml
       - name: Joy bo'shatish
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/share/swift
-
       - name: Android vositalari
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
-
       - name: Faqat arm64 telefonlar uchun
         run: |
           sed -i 's/abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"/abiFilters "arm64-v8a"/' TMessagesProj_App/build.gradle
           printf '\nandroid { defaultConfig { ndk { abiFilters "arm64-v8a" } } }\n' >> TMessagesProj/build.gradle
-
       - name: API kalitlarini qo'yish
         env:
           APP_ID: ${{ secrets.APP_ID }}
           APP_HASH: ${{ secrets.APP_HASH }}
         run: |
           F=TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java
-          if [ -n "$APP_ID" ] && [ -n "$APP_HASH" ]; then
-            sed -i "s/ APP_ID = 4;/ APP_ID = $APP_ID;/" $F
-            sed -i "s/ APP_HASH = \"[0-9a-f]*\";/ APP_HASH = \"$APP_HASH\";/" $F
-          else
-            echo "Kalitlar yo'q, sinov qiymatlari bilan yig'iladi"
-          fi
-
+          sed -i "s/ APP_ID = 4;/ APP_ID = $APP_ID;/" $F
+          sed -i "s/ APP_HASH = \"[0-9a-f]*\";/ APP_HASH = \"$APP_HASH\";/" $F
       - name: Yig'ish
+        env:
+          ORG_GRADLE_PROJECT_RELEASE_STORE_PASSWORD: ${{ secrets.KEY_PASS }}
+          ORG_GRADLE_PROJECT_RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASS }}
+          ORG_GRADLE_PROJECT_RELEASE_KEY_ALIAS: vektor
         run: bash gradlew :TMessagesProj_App:assembleAfatDebug --stacktrace
-
       - name: APK ni saqlash
         uses: actions/upload-artifact@v4
         with:
