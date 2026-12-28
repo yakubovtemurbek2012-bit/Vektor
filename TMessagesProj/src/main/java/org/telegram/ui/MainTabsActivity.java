@@ -167,8 +167,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         iBlur3SourceColor = new GlassSourceColor();
 
         // the pages are made by these two, and checkOptionalTabs() keeps them, the tabs and the pages together
-        newsTabShown = getMessagesController().newsFeedAllowed();
-        callsTabShown = getMessagesController().callsTabShown();
+        newsTabShown = false;
+        callsTabShown = false;
 
         Bulletin.Delegate delegate = new Bulletin.Delegate() {
             @Override
@@ -337,22 +337,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     private void checkContactsTabBadge() {
-        if (tabsView == null || tabs[INDEX_CONTACTS] == null) {
-            return;
-        }
-        if (newsTabShown) {
-            tabs[INDEX_CONTACTS].setCounter(null, true, false);
-            return;
-        }
-        final boolean hasPermission = ContactsController.hasContactsPermission();
-        if (hasPermission) {
-            MessagesController.getGlobalNotificationsSettings().edit().putBoolean("askAboutContacts2", true).apply();
-        }
-        if (UserConfig.getInstance(currentAccount).syncContacts && !hasPermission && MessagesController.getGlobalNotificationsSettings().getBoolean("askAboutContacts2", true)) {
-            tabs[INDEX_CONTACTS].setCounter("!", true, true);
-        } else {
-            tabs[INDEX_CONTACTS].setCounter(null, true, true);
-        }
+        // Vektor: the second tab is Videos, it has no badge
     }
 
     @Override
@@ -380,9 +365,12 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         tabs[INDEX_SETTINGS] = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.SETTINGS, R.string.Settings);
         tabs[INDEX_CALLS] = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.CALLS, R.string.MainTabsCalls);
         tabs[INDEX_PROFILE] = GlassTabView.createAvatar(context, resourceProvider, currentAccount, R.string.MainTabsProfile);
+        tabs[INDEX_CONTACTS].setTabAnimation(GlassTabView.TabAnimation.GALLERY);
+        tabs[INDEX_CONTACTS].setLabel("Videolar");
+        tabs[INDEX_SETTINGS].setTabAnimation(GlassTabView.TabAnimation.VEKTOR_SHORTS);
+        tabs[INDEX_SETTINGS].setLabel("Shorts");
         tabs[INDEX_CHATS].setOnLongClickListener(this::openFoldersSelector);
         tabs[INDEX_NEWS].setOnLongClickListener(this::openNewsSettings);
-        tabs[INDEX_CONTACTS].setOnLongClickListener(this::openContactsSelector);
         tabs[INDEX_CALLS].setOnLongClickListener(this::openCallsSelector);
         tabs[INDEX_PROFILE].setOnLongClickListener(this::openAccountSelector);
 
@@ -416,6 +404,14 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
             tabsView.addView(tabs[index]);
             tabsView.setViewVisible(view, true, false);
+            if (index == INDEX_CONTACTS) {
+                final GlassTabView plus = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.VEKTOR_PLUS, R.string.MainTabsChats);
+                plus.setLabel("Joylash");
+                plus.setOnClickListener(p -> presentFragment(new VektorUploadActivity()));
+                tabsView.addTabToIgnoreClick(plus);
+                tabsView.addView(plus);
+                tabsView.setViewVisible(plus, true, false);
+            }
         }
         checkUi_optionalTabsVisible(false);
 
@@ -463,6 +459,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         updateLayout();
         checkUnreadCount(false);
+        VektorSplash.show(context, contentView);
         return contentView;
     }
 
@@ -885,24 +882,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     @Override
     protected BaseFragment createBaseFragmentAt(int position) {
         if (position == positionNewsOrContacts()) {
-            if (newsTabShown) {
-                return new NewsActivity();
-            }
-            Bundle args = new Bundle();
-            args.putBoolean("needPhonebook", true);
-            args.putBoolean("needFinishFragment", false);
-            args.putBoolean("hasMainTabs", true);
-            return new ContactsActivity(args);
+            return new VektorVideosActivity();
         } else if (position == POSITION_CALLS_OR_SETTINGS) {
-            if (callsTabShown) {
-                Bundle args = new Bundle();
-                args.putBoolean("needFinishFragment", false);
-                args.putBoolean("hasMainTabs", true);
-                return new CallLogActivity(args);
-            }
-            Bundle args = new Bundle();
-            args.putBoolean("hasMainTabs", true);
-            return new SettingsActivity(args);
+            return new VektorShortsActivity();
         } else if (position == positionChats()) {
             Bundle args = new Bundle();
             args.putBoolean("hasMainTabs", true);
@@ -910,12 +892,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             dialogsActivity.setMainTabsActivityController(new MainTabsActivityControllerImpl());
             return dialogsActivity;
         } else if (position == POSITION_PROFILE) {
-            Bundle args = new Bundle();
-            args.putLong("user_id", UserConfig.getInstance(currentAccount).getClientUserId());
-            args.putBoolean("my_profile", true);
-            // args.putBoolean("expandPhoto", true);
-            args.putBoolean("hasMainTabs", true);
-            return new ProfileActivity(args);
+            return new VektorProfileActivity();
         }
         return null;
     }
@@ -1097,8 +1074,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     /** News or Contacts, Calls or Settings: the tabs and their pages follow the news_feed app config and the user's Calls tab setting. */
     private void checkOptionalTabs() {
-        final boolean news = getMessagesController().newsFeedAllowed();
-        final boolean calls = getMessagesController().callsTabShown();
+        final boolean news = false; // Vektor: fixed tabs
+        final boolean calls = false;
         final boolean newsChanged = news != newsTabShown, callsChanged = calls != callsTabShown;
         if (!newsChanged && !callsChanged) {
             return;

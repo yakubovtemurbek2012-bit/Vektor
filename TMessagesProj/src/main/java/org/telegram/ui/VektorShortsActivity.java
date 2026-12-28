@@ -1,0 +1,316 @@
+package org.telegram.ui;
+
+import static org.telegram.messenger.AndroidUtilities.dp;
+
+import android.content.Context;
+import android.view.GestureDetector;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import org.telegram.messenger.AndroidUtilities;
+
+import java.util.ArrayList;
+import java.util.Locale;
+
+/** Short videos, one per screen. Swipe up and down. */
+public class VektorShortsActivity extends VektorFragment {
+
+    private final ArrayList<VektorData.Item> all = new ArrayList<>();
+    private final ArrayList<VektorData.Item> items = new ArrayList<>();
+    private int index;
+    private VektorVideoView video;
+    private TextView info, hint, heart;
+    private LinearLayout side;
+    private boolean loading, visible, onScreen, fast;
+
+    public VektorShortsActivity() {
+        inTabs = true;
+    }
+
+    @Override
+    public android.view.View createView(Context context) {
+        FrameLayout root = new FrameLayout(context) {
+            @Override
+            public boolean onTouchEvent(MotionEvent e) {
+                return true;
+            }
+        };
+        initPadding(root);
+
+        video = new VektorVideoView(context);
+        video.listener = () -> show(index + 1, 1);
+        root.addView(video, new FrameLayout.LayoutParams(-1, -1));
+
+        GestureDetector gestures = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onDown(MotionEvent e) {
+                return true;
+            }
+
+            @Override
+            public boolean onSingleTapConfirmed(MotionEvent e) {
+                video.toggle();
+                return true;
+            }
+
+            @Override
+            public boolean onDoubleTap(MotionEvent e) {
+                if (current() != null) {
+                    VektorActions.like(VektorShortsActivity.this, current());
+                    animateHeart();
+                }
+                return true;
+            }
+
+            @Override
+            public void onLongPress(MotionEvent e) {
+                fast = true;
+                video.setSpeed(2f);
+            }
+
+            @Override
+            public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
+                if (Math.abs(vy) > Math.abs(vx) && Math.abs(vy) > dp(300)) {
+                    show(index + (vy < 0 ? 1 : -1), vy < 0 ? 1 : -1);
+                    return true;
+                }
+                return false;
+            }
+        });
+        video.setOnTouchListener((v, e) -> {
+            gestures.onTouchEvent(e);
+            if (fast && (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL)) {
+                fast = false;
+                video.setSpeed(1f);
+            }
+            return true;
+        });
+
+        hint = label(context, "", 15, HINT);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(dp(32), 0, dp(32), 0);
+        hint.setOnClickListener(v -> load(true));
+        root.addView(hint, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+
+        heart = label(context, "\u2764\uFE0F", 80, TEXT);
+        heart.setAlpha(0);
+        root.addView(heart, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+        info = label(context, "", 14, TEXT);
+        info.setShadowLayer(dp(3), 0, 0, 0xFF000000);
+        info.setMaxLines(4);
+        info.setOnClickListener(v -> {
+            if (current() != null) {
+                VektorActions.openChannel(this, current().chat.id);
+            }
+        });
+        FrameLayout.LayoutParams infoParams = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        infoParams.leftMargin = dp(14);
+        infoParams.rightMargin = dp(80);
+        infoParams.bottomMargin = dp(10);
+        root.addView(info, infoParams);
+
+        side = column(context);
+        sideButton(context, "\uD83D\uDC4D", "Like", () -> {
+            VektorActions.like(this, current());
+            animateHeart();
+        });
+        sideButton(context, "\uD83D\uDCAC", "Izoh", () -> VektorActions.comments(this, current()));
+        sideButton(context, "\u2197\uFE0F", "Ulashish", () -> VektorActions.share(this, current()));
+        sideButton(context, "\uD83D\uDD16", "Saqlash", () -> VektorActions.save(this, current()));
+        sideButton(context, "\u2795", "Obuna", () -> VektorActions.subscribe(this, current()));
+        sideButton(context, "\u22EF", "Yana", this::more);
+        FrameLayout.LayoutParams sideParams = new FrameLayout.LayoutParams(dp(64), -2, Gravity.RIGHT | Gravity.BOTTOM);
+        sideParams.rightMargin = dp(6);
+        sideParams.bottomMargin = dp(10);
+        root.addView(side, sideParams);
+
+        TextView search = label(context, "\uD83D\uDD0D", 22, TEXT);
+        search.setPadding(dp(14), dp(10), dp(14), dp(10));
+        search.setOnClickListener(v -> ask("Qidirish yoki #heshtag", this::filter));
+        root.addView(search, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT));
+
+        fragmentView = root;
+        load(false);
+        return fragmentView;
+    }
+
+    private void sideButton(Context context, String icon, String name, Runnable action) {
+        TextView t = label(context, icon + "\n" + name, 12, TEXT);
+        t.setGravity(Gravity.CENTER);
+        t.setShadowLayer(dp(3), 0, 0, 0xFF000000);
+        t.setPadding(0, dp(8), 0, dp(8));
+        t.setOnClickListener(v -> {
+            if (current() != null) {
+                action.run();
+            }
+        });
+        side.addView(t, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void more() {
+        VektorData.Item item = current();
+        choose("Video", new CharSequence[]{"Qiziq emas", "Bu kanalni ko'rsatma", "Yuklab olish", "Ro'yxatga qo'shish", "Shikoyat qilish", "Yangilash"}, i -> {
+            if (i == 0 || i == 1) {
+                VektorData.hide(i == 0 ? item.key() : "c" + item.chat.id);
+                load(false);
+            } else if (i == 2) {
+                VektorActions.download(this, item);
+            } else if (i == 3) {
+                VektorActions.playlist(this, item);
+            } else if (i == 4) {
+                VektorActions.report(this, item);
+            } else {
+                load(true);
+            }
+        });
+    }
+
+    private void animateHeart() {
+        heart.setAlpha(1f);
+        heart.setScaleX(VektorData.isPremium() ? 0.3f : 0.8f);
+        heart.setScaleY(VektorData.isPremium() ? 0.3f : 0.8f);
+        heart.animate().alpha(0).scaleX(VektorData.isPremium() ? 2.4f : 1.3f).scaleY(VektorData.isPremium() ? 2.4f : 1.3f)
+                .rotationBy(VektorData.isPremium() ? 360 : 0).setDuration(700).start();
+    }
+
+    private void load(boolean force) {
+        if (loading) {
+            return;
+        }
+        loading = true;
+        if (items.isEmpty()) {
+            hint.setText("Yuklanmoqda...");
+        }
+        VektorData.feed(currentAccount, force, (list, error) -> {
+            loading = false;
+            all.clear();
+            for (VektorData.Item i : list) {
+                if (i.isShort()) {
+                    all.add(i);
+                }
+            }
+            items.clear();
+            items.addAll(VektorData.mix(all));
+            index = -1;
+            if (items.isEmpty()) {
+                video.release();
+                info.setText("");
+                side.setVisibility(android.view.View.GONE);
+                hint.setText(error != null ? "Yuklanmadi. Qayta urinish uchun bosing." : "Hozircha Shorts yo'q.\nProfil \u2192 Kanal ulash orqali qo'shing.\nYangilash uchun bosing.");
+            } else {
+                hint.setText("");
+                side.setVisibility(android.view.View.VISIBLE);
+                show(0, 1);
+            }
+        });
+    }
+
+    private void filter(String q) {
+        String query = q.toLowerCase(Locale.ROOT);
+        ArrayList<VektorData.Item> found = new ArrayList<>();
+        for (VektorData.Item i : all) {
+            if ((i.caption() + " " + i.chat.title).toLowerCase(Locale.ROOT).contains(query)) {
+                found.add(i);
+            }
+        }
+        if (found.isEmpty()) {
+            toast("Hech narsa topilmadi");
+            return;
+        }
+        items.clear();
+        items.addAll(found);
+        index = -1;
+        show(0, 1);
+    }
+
+    private VektorData.Item current() {
+        return index >= 0 && index < items.size() ? items.get(index) : null;
+    }
+
+    private void show(int i, int direction) {
+        if (items.isEmpty()) {
+            return;
+        }
+        if (i < 0) {
+            return;
+        }
+        if (i >= items.size()) {
+            i = 0;
+        }
+        index = i;
+        VektorData.Item item = items.get(i);
+        info.setText((item.premium ? "\u2B50 Tavsiya\n" : "") + item.chat.title + "\n" + item.caption());
+        video.setLoop(false);
+        video.setTranslationY(direction * AndroidUtilities.displaySize.y / 3f);
+        video.animate().translationY(0).setDuration(220).start();
+        if (visible) {
+            video.play(currentAccount, item, 0);
+            VektorData.addToList("history", item);
+        } else {
+            video.release();
+        }
+    }
+
+    private void appear() {
+        if (visible) {
+            return;
+        }
+        visible = true;
+        if (video == null) {
+            return;
+        }
+        if (video.hasPlayer()) {
+            video.resume();
+        } else if (current() != null) {
+            video.play(currentAccount, current(), 0);
+        } else {
+            load(false);
+        }
+    }
+
+    @Override
+    public void onBecomeFullyVisible() {
+        super.onBecomeFullyVisible();
+        onScreen = true;
+        appear();
+    }
+
+    @Override
+    public void onBecomeFullyHidden() {
+        super.onBecomeFullyHidden();
+        onScreen = false;
+        visible = false;
+        if (video != null) {
+            video.pause();
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (onScreen) {
+            appear();
+        }
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        visible = false;
+        if (video != null) {
+            video.pause();
+        }
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        if (video != null) {
+            video.release();
+        }
+        super.onFragmentDestroy();
+    }
+}
