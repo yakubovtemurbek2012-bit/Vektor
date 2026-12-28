@@ -252,8 +252,8 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     private boolean needUpdateBackupViewColor;
 
     private void applyColors() {
-        final int color = ColorUtils.blendARGB(colorDefault, colorSelected, isSelectedAnimator.getFloatValue());
-        final int colorText = ColorUtils.blendARGB(colorDefault, colorSelectedText, isSelectedAnimator.getFloatValue());
+        final int color = ColorUtils.blendARGB(colorDefault, accentOverride != 0 ? accentOverride : colorSelected, isSelectedAnimator.getFloatValue());
+        final int colorText = ColorUtils.blendARGB(colorDefault, accentOverride != 0 ? accentOverride : colorSelectedText, isSelectedAnimator.getFloatValue());
 
         final PorterDuffColorFilter filter = new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN);
         if (backupImageView != null && needUpdateBackupViewColor) {
@@ -480,6 +480,15 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         tab.colorSelectedText = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
         tab.applyColors();
         return tab;
+    }
+
+    private int accentOverride;
+
+    /** Vektor: the user's color for the selected tab. */
+    public void setAccent(int color) {
+        accentOverride = color;
+        applyColors();
+        invalidate();
     }
 
     /** Vektor: a text of its own instead of a string resource. */

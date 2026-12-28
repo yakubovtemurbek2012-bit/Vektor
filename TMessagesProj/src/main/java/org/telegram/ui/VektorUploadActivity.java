@@ -34,20 +34,16 @@ public class VektorUploadActivity extends VektorFragment {
     private static final int PICK_COVER = 7102;
 
     private String videoPath, coverPath;
-    private boolean shorts = true;
     private TLRPC.Chat channel;
     private int schedule;
-    private TextView videoRow, coverRow, typeRow, channelRow, timeRow;
+    private TextView videoRow, coverRow, channelRow, timeRow;
     private EditText title, description, tags;
 
     @Override
     public View createView(Context context) {
         LinearLayout page = page(context, "Video joylash");
         videoRow = row(context, page, "\uD83C\uDFAC Video tanlash", v -> pick("video/*", PICK_VIDEO));
-        typeRow = row(context, page, "Turi: Shorts", v -> {
-            shorts = !shorts;
-            typeRow.setText("Turi: " + (shorts ? "Shorts" : "Video"));
-        });
+        page.addView(label(context, "3 daqiqagacha bo'lgan video Shorts'ga, uzunrog'i Videolar'ga tushadi.", 13, HINT));
         title = input(context, "Sarlavha");
         description = input(context, "Tavsif");
         tags = input(context, "#heshteglar");
@@ -161,9 +157,6 @@ public class VektorUploadActivity extends VektorFragment {
         StringBuilder caption = new StringBuilder(title.getText().toString().trim());
         String d = description.getText().toString().trim();
         String t = tags.getText().toString().trim();
-        if (shorts) {
-            t = (t + " #shorts").trim();
-        }
         for (String part : new String[]{d, t}) {
             if (part.length() > 0) {
                 if (caption.length() > 0) {
@@ -179,7 +172,7 @@ public class VektorUploadActivity extends VektorFragment {
         SendMessagesHelper.prepareSendingVideo(AccountInstance.getInstance(currentAccount), videoPath, null, coverPath, null,
                 -channel.id, null, null, null, null, null, 0, null, true, schedule, 0, false, false,
                 caption.toString(), null, 0, 0);
-        toast("Yuborilyapti. Kanalda ko'rinadi. Lentada chiqishi uchun kanal Profil \u2192 Kanal ulash orqali ulangan bo'lsin.");
+        toast("Yuborilyapti. Kanalda ko'rinadi. Boshqalarga ham chiqishi uchun kanalni Profil \u2192 Kanallarim orqali ulang.");
         finishFragment();
     }
 }

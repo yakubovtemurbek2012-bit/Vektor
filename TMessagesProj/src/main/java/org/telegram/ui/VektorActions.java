@@ -36,13 +36,17 @@ public class VektorActions {
                 if (response instanceof TLRPC.Updates) {
                     MessagesController.getInstance(account).processUpdates((TLRPC.Updates) response, false);
                 }
-                f.toast("\uD83D\uDC4D");
+                if (VektorData.isPremium() && VektorData.myEmoji() >= 0) {
+                    VektorEmoji.rain(f.getParentActivity(), VektorData.myEmoji());
+                } else {
+                    f.toast("\uD83D\uDC4D");
+                }
             }
         }));
     }
 
     public static void comments(VektorFragment f, VektorData.Item item) {
-        f.presentFragment(ChatActivity.of(-item.chat.id, item.id()));
+        f.presentFragment(new VektorCommentsActivity(item));
     }
 
     public static void share(VektorFragment f, VektorData.Item item) {
@@ -82,23 +86,43 @@ public class VektorActions {
         }
         f.toast("Yuklanyapti...");
         FileLoader.getInstance(f.getCurrentAccount()).loadFile(item.doc, item.msg, FileLoader.PRIORITY_NORMAL, 0);
-        waitFile(f, item, 0);
+        waitFile(f, item, 0, file -> {
+            if (f.getParentActivity() != null) {
+                MediaController.saveFile(file.toString(), f.getParentActivity(), 1, null, item.doc.mime_type);
+            }
+        });
     }
 
-    private static void waitFile(VektorFragment f, VektorData.Item item, int tries) {
+    public static void offline(VektorFragment f, VektorData.Item item) {
+        if (!VektorData.isPremium()) {
+            f.toast("Oflayn to'plam Vektor Premium'da");
+            return;
+        }
+        if (item.chat.noforwards || item.msg.messageOwner.noforwards) {
+            f.toast("Kanal egasi yuklab olishga ruxsat bermagan");
+            return;
+        }
+        f.toast("Yuklanyapti...");
+        FileLoader.getInstance(f.getCurrentAccount()).loadFile(item.doc, item.msg, FileLoader.PRIORITY_NORMAL, 0);
+        waitFile(f, item, 0, file -> VektorOffline.keep(f, file, item.key(), item.title()));
+    }
+
+    private interface Downloaded {
+        void done(File file);
+    }
+
+    private static void waitFile(VektorFragment f, VektorData.Item item, int tries, Downloaded done) {
         FileLoader loader = FileLoader.getInstance(f.getCurrentAccount());
         File file = loader.getPathToAttach(item.doc, false);
         if (file == null || !file.exists()) {
             file = loader.getPathToAttach(item.doc, true);
         }
         if (file != null && file.exists() && file.length() >= item.doc.size) {
-            if (f.getParentActivity() != null) {
-                MediaController.saveFile(file.toString(), f.getParentActivity(), 1, null, item.doc.mime_type);
-            }
+            done.done(file);
             return;
         }
         if (tries < 900) {
-            AndroidUtilities.runOnUIThread(() -> waitFile(f, item, tries + 1), 1000);
+            AndroidUtilities.runOnUIThread(() -> waitFile(f, item, tries + 1, done), 1000);
         }
     }
 
@@ -134,6 +158,15 @@ public class VektorActions {
                 });
             }
         });
+    }
+
+    public static void later(VektorFragment f, VektorData.Item item) {
+        VektorData.addToList("later", item);
+        f.toast("Keyinroq ko'rishga qo'shildi");
+    }
+
+    public static void channelPage(VektorFragment f, TLRPC.Chat chat) {
+        f.presentFragment(new VektorVideosActivity(chat));
     }
 
     public static void openChannel(VektorFragment f, long chatId) {

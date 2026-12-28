@@ -23,6 +23,8 @@ public class VektorShortsActivity extends VektorFragment {
     private int index;
     private VektorVideoView video;
     private TextView info, hint, heart;
+    private LinearLayout owner;
+    private long shownAt;
     private LinearLayout side;
     private boolean loading, visible, onScreen, fast;
 
@@ -52,7 +54,12 @@ public class VektorShortsActivity extends VektorFragment {
 
             @Override
             public boolean onSingleTapConfirmed(MotionEvent e) {
-                video.toggle();
+                if (!video.hasPlayer() && current() != null) {
+                    hint.setText("");
+                    video.play(currentAccount, current(), 0);
+                } else {
+                    video.toggle();
+                }
                 return true;
             }
 
@@ -92,6 +99,7 @@ public class VektorShortsActivity extends VektorFragment {
         hint = label(context, "", 15, HINT);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(dp(32), 0, dp(32), 0);
+        // clickable only while there is nothing to show; otherwise touches reach the video
         hint.setOnClickListener(v -> load(true));
         root.addView(hint, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
 
@@ -104,7 +112,7 @@ public class VektorShortsActivity extends VektorFragment {
         info.setMaxLines(4);
         info.setOnClickListener(v -> {
             if (current() != null) {
-                VektorActions.openChannel(this, current().chat.id);
+                VektorActions.channelPage(this, current().chat);
             }
         });
         FrameLayout.LayoutParams infoParams = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
@@ -112,6 +120,12 @@ public class VektorShortsActivity extends VektorFragment {
         infoParams.rightMargin = dp(80);
         infoParams.bottomMargin = dp(10);
         root.addView(info, infoParams);
+
+        owner = new LinearLayout(context);
+        FrameLayout.LayoutParams ownerParams = new FrameLayout.LayoutParams(-2, dp(44), Gravity.TOP | Gravity.LEFT);
+        ownerParams.leftMargin = dp(14);
+        ownerParams.topMargin = dp(8);
+        root.addView(owner, ownerParams);
 
         side = column(context);
         sideButton(context, "\uD83D\uDC4D", "Like", () -> {
@@ -143,6 +157,7 @@ public class VektorShortsActivity extends VektorFragment {
         t.setGravity(Gravity.CENTER);
         t.setShadowLayer(dp(3), 0, 0, 0xFF000000);
         t.setPadding(0, dp(8), 0, dp(8));
+        t.setTag("side");
         t.setOnClickListener(v -> {
             if (current() != null) {
                 action.run();
@@ -153,7 +168,7 @@ public class VektorShortsActivity extends VektorFragment {
 
     private void more() {
         VektorData.Item item = current();
-        choose("Video", new CharSequence[]{"Qiziq emas", "Bu kanalni ko'rsatma", "Yuklab olish", "Ro'yxatga qo'shish", "Shikoyat qilish", "Yangilash"}, i -> {
+        choose("Video", new CharSequence[]{"Qiziq emas", "Bu kanalni ko'rsatma", "Yuklab olish", "Ro'yxatga qo'shish", "Shikoyat qilish", "Yangilash", "Keyinroq ko'rish"}, i -> {
             if (i == 0 || i == 1) {
                 VektorData.hide(i == 0 ? item.key() : "c" + item.chat.id);
                 load(false);
@@ -163,8 +178,10 @@ public class VektorShortsActivity extends VektorFragment {
                 VektorActions.playlist(this, item);
             } else if (i == 4) {
                 VektorActions.report(this, item);
-            } else {
+            } else if (i == 5) {
                 load(true);
+            } else {
+                VektorActions.later(this, item);
             }
         });
     }
@@ -200,12 +217,36 @@ public class VektorShortsActivity extends VektorFragment {
                 video.release();
                 info.setText("");
                 side.setVisibility(android.view.View.GONE);
-                hint.setText(error != null ? "Yuklanmadi. Qayta urinish uchun bosing." : "Hozircha Shorts yo'q.\nProfil \u2192 Kanal ulash orqali qo'shing.\nYangilash uchun bosing.");
+                hint.setClickable(true);
+                hint.setText(error != null ? "Yuklanmadi. Qayta urinish uchun bosing." : "Shorts topilmadi.\nBoshqa kanallarni ko'rish uchun bosing.");
             } else {
                 hint.setText("");
                 side.setVisibility(android.view.View.VISIBLE);
                 show(0, 1);
             }
+        });
+    }
+
+    /** Near the end: bring videos from further channels. */
+    private void appendMore() {
+        if (loading) {
+            return;
+        }
+        loading = true;
+        VektorData.feed(currentAccount, true, (list, error) -> {
+            loading = false;
+            java.util.HashSet<String> have = new java.util.HashSet<>();
+            for (VektorData.Item i : all) {
+                have.add(i.key());
+            }
+            ArrayList<VektorData.Item> fresh = new ArrayList<>();
+            for (VektorData.Item i : list) {
+                if (i.isShort() && !have.contains(i.key())) {
+                    fresh.add(i);
+                }
+            }
+            all.addAll(fresh);
+            items.addAll(VektorData.mix(fresh));
         });
     }
 
@@ -241,18 +282,52 @@ public class VektorShortsActivity extends VektorFragment {
         if (i >= items.size()) {
             i = 0;
         }
+        countWatched();
         index = i;
+        hint.setClickable(false);
+        if (i >= items.size() - 3) {
+            appendMore();
+        }
         VektorData.Item item = items.get(i);
         info.setText((item.premium ? "\u2B50 Tavsiya\n" : "") + item.chat.title + "\n" + item.caption());
+        countWatched();
+        shownAt = visible ? android.os.SystemClock.elapsedRealtime() : 0;
+        owner.removeAllViews();
+        long shownOwner = item.ownerId;
+        VektorData.look(shownOwner, (look, error) -> {
+            if (current() == item && VektorEmoji.valid(look.emoji) && owner.getChildCount() == 0) {
+                VektorEmoji e = new VektorEmoji(owner.getContext(), look.emoji);
+                e.setOnClickListener(v -> VektorEmoji.sheet(this, look.emoji));
+                owner.addView(e, new LinearLayout.LayoutParams(dp(44), dp(44)));
+            }
+        });
         video.setLoop(false);
         video.setTranslationY(direction * AndroidUtilities.displaySize.y / 3f);
         video.animate().translationY(0).setDuration(220).start();
         if (visible) {
-            video.play(currentAccount, item, 0);
             VektorData.addToList("history", item);
+            int today = VektorData.countShort(true);
+            if (today % 30 == 0) {
+                toast("Bugun " + today + " ta Shorts ko'rdingiz. Biroz dam oling \uD83D\uDE42");
+            }
+            if (VektorData.saveTraffic()) {
+                video.release();
+                hint.setText("Trafik tejash: ko'rish uchun bosing");
+            } else {
+                hint.setText("");
+                video.play(currentAccount, item, 0);
+            }
         } else {
             video.release();
         }
+    }
+
+    /** Adds the time spent on the Short just shown to the weekly report. */
+    private void countWatched() {
+        if (shownAt > 0 && current() != null) {
+            VektorData.watched(current(), (int) Math.min(180, (android.os.SystemClock.elapsedRealtime() - shownAt) / 1000));
+        }
+        shownAt = 0;
     }
 
     private void appear() {
@@ -263,9 +338,12 @@ public class VektorShortsActivity extends VektorFragment {
         if (video == null) {
             return;
         }
+        for (int i = 0; i < side.getChildCount(); i++) {
+            ((TextView) side.getChildAt(i)).setTextColor(accent());
+        }
         if (video.hasPlayer()) {
             video.resume();
-        } else if (current() != null) {
+        } else if (current() != null && !VektorData.saveTraffic()) {
             video.play(currentAccount, current(), 0);
         } else {
             load(false);
@@ -284,6 +362,7 @@ public class VektorShortsActivity extends VektorFragment {
         super.onBecomeFullyHidden();
         onScreen = false;
         visible = false;
+        countWatched();
         if (video != null) {
             video.pause();
         }

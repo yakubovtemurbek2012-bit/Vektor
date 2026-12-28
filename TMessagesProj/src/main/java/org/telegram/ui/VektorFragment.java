@@ -28,6 +28,13 @@ public abstract class VektorFragment extends BaseFragment implements MainTabsAct
     public static final int HINT = 0xFF9C93AB;
 
     protected boolean inTabs;
+    protected TextView titleView;
+    /** Set by the bottom bar so that a new color applies at once. */
+    static Runnable accentChanged;
+
+    public static int soft() {
+        return (accent() & 0x00FFFFFF) | 0x66000000;
+    }
 
     public static int accent() {
         return VektorData.prefs().getInt("accent", 0xFFA855F7);
@@ -71,7 +78,8 @@ public abstract class VektorFragment extends BaseFragment implements MainTabsAct
         LinearLayout column = column(context);
         column.setPadding(dp(14), dp(8), dp(14), dp(24));
         scroll.addView(column, new FrameLayout.LayoutParams(-1, -2));
-        TextView t = label(context, title, 24, TEXT);
+        TextView t = label(context, title, 24, accent());
+        titleView = t;
         t.setTypeface(AndroidUtilities.bold());
         t.setPadding(0, dp(8), 0, dp(12));
         column.addView(t);
@@ -104,7 +112,11 @@ public abstract class VektorFragment extends BaseFragment implements MainTabsAct
         TextView t = label(context, text, 15, TEXT);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(14), dp(11), dp(14), dp(11));
-        t.setBackground(round(filled ? accent() : CARD, 12));
+        GradientDrawable background = round(filled ? accent() : CARD, 12);
+        if (!filled) {
+            background.setStroke(dp(1), soft());
+        }
+        t.setBackground(background);
         t.setOnClickListener(click);
         return t;
     }
@@ -125,7 +137,9 @@ public abstract class VektorFragment extends BaseFragment implements MainTabsAct
         e.setHintTextColor(HINT);
         e.setTextSize(15);
         e.setPadding(dp(14), dp(11), dp(14), dp(11));
-        e.setBackground(round(CARD, 12));
+        GradientDrawable background = round(CARD, 12);
+        background.setStroke(dp(1), soft());
+        e.setBackground(background);
         return e;
     }
 
@@ -134,6 +148,31 @@ public abstract class VektorFragment extends BaseFragment implements MainTabsAct
         if (c != null && !TextUtils.isEmpty(text)) {
             Toast.makeText(c, text, Toast.LENGTH_LONG).show();
         }
+    }
+
+    /** A name with the owner's Vektor emoji beside it, when they have one. */
+    public LinearLayout nameRow(Context context, CharSequence name, int size, int color, long ownerId) {
+        LinearLayout row = new LinearLayout(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = label(context, name, size, color);
+        t.setMaxLines(2);
+        row.addView(t, new LinearLayout.LayoutParams(-2, -2));
+        addEmoji(context, row, ownerId, size + 9);
+        return row;
+    }
+
+    /** Appends the emoji of a user to a horizontal row once it is known. */
+    public void addEmoji(Context context, LinearLayout row, long ownerId, int size) {
+        VektorData.look(ownerId, (look, error) -> {
+            if (!VektorEmoji.valid(look.emoji)) {
+                return;
+            }
+            VektorEmoji e = new VektorEmoji(context, look.emoji);
+            e.setOnClickListener(v -> VektorEmoji.sheet(this, look.emoji));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(size), dp(size));
+            lp.leftMargin = dp(4);
+            row.addView(e, lp);
+        });
     }
 
     public interface Choice {

@@ -4780,7 +4780,29 @@ public class LocaleController {
     }
 
     @Nullable
+    /** Vektor: the app calls itself Vektor. Telegram's own products and login codes keep their names. */
+    private static final java.util.regex.Pattern VEKTOR_NAME = java.util.regex.Pattern.compile("Telegram(?![ \u00A0]?(Premium|Stars|Business|Desktop|Web))");
+    private static final java.util.regex.Pattern VEKTOR_KEEP = java.util.regex.Pattern.compile("(?i)premium|stars|code|sms|privacy|terms|faq|passport");
+
     private String getStringV2(String key, @StringRes int stringRes, String fallback) {
+        String value = getTelegramString(key, stringRes, fallback);
+        if (value == null || !value.contains("Telegram")) {
+            return value;
+        }
+        String name = key;
+        if (name == null && stringRes != 0) {
+            try {
+                name = ApplicationLoader.applicationContext.getResources().getResourceEntryName(stringRes);
+            } catch (Exception ignore) {
+            }
+        }
+        if (name != null && VEKTOR_KEEP.matcher(name).find()) {
+            return value;
+        }
+        return VEKTOR_NAME.matcher(value).replaceAll("Vektor");
+    }
+
+    private String getTelegramString(String key, @StringRes int stringRes, String fallback) {
         final Context context = ApplicationLoader.applicationContext;
         String value;
 

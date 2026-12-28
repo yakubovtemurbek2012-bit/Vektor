@@ -24,6 +24,10 @@ public class VektorPlayerActivity extends VektorFragment {
     private boolean dragging, alive, full;
     private Runnable sleep;
     private float speed = 1f;
+    private long repeatFrom = -1, repeatTo = -1, lastTick;
+    private int watchedMillis;
+    private TextView repeatButton;
+    private LinearLayout marks;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -32,6 +36,18 @@ public class VektorPlayerActivity extends VektorFragment {
                 return;
             }
             long pos = video.position(), dur = video.duration();
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (video.isPlaying() && lastTick > 0) {
+                watchedMillis += (int) Math.min(2000, now - lastTick);
+                if (watchedMillis >= 5000) {
+                    VektorData.watched(item, watchedMillis / 1000);
+                    watchedMillis %= 1000;
+                }
+            }
+            lastTick = now;
+            if (repeatTo > 0 && pos >= repeatTo) {
+                video.seek(repeatFrom);
+            }
             if (dur > 0) {
                 if (!dragging) {
                     bar.setProgress((int) (pos * 1000 / dur));
@@ -65,6 +81,8 @@ public class VektorPlayerActivity extends VektorFragment {
 
         bar = new SeekBar(context);
         bar.setMax(1000);
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(accent()));
+        bar.setThumbTintList(android.content.res.ColorStateList.valueOf(accent()));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
@@ -98,6 +116,14 @@ public class VektorPlayerActivity extends VektorFragment {
             });
         });
         controls.addView(speedButton);
+        TextView quality = label(context, "Sifat", 15, TEXT);
+        quality.setPadding(dp(14), dp(4), dp(14), dp(4));
+        quality.setOnClickListener(v -> pickQuality());
+        controls.addView(quality);
+        repeatButton = label(context, "A-B", 15, TEXT);
+        repeatButton.setPadding(dp(14), dp(4), dp(14), dp(4));
+        repeatButton.setOnClickListener(v -> repeat());
+        controls.addView(repeatButton);
         fullButton = label(context, "\u26F6", 20, TEXT);
         fullButton.setPadding(dp(14), 0, dp(6), 0);
         controls.addView(fullButton);
@@ -120,15 +146,26 @@ public class VektorPlayerActivity extends VektorFragment {
         });
 
         info.addView(label(context, item.title(), 18, TEXT));
-        TextView channel = row(context, info, item.chat.title + "  \u203A", v -> VektorActions.openChannel(this, item.chat.id));
-        channel.setTextColor(accent());
+        LinearLayout channel = nameRow(context, item.chat.title + "  \u203A", 16, accent(), item.ownerId);
+        channel.setBackground(round(CARD, 12));
+        channel.setPadding(dp(14), dp(9), dp(14), dp(9));
+        channel.setOnClickListener(v -> VektorActions.channelPage(this, item.chat));
+        LinearLayout.LayoutParams channelParams = new LinearLayout.LayoutParams(-1, -2);
+        channelParams.topMargin = dp(8);
+        info.addView(channel, channelParams);
         row(context, info, "\uD83D\uDC4D Like", v -> VektorActions.like(this, item));
         row(context, info, "\uD83D\uDCAC Izohlar", v -> VektorActions.comments(this, item));
         row(context, info, "\u2197\uFE0F Ulashish", v -> VektorActions.share(this, item));
         row(context, info, "\u2795 Obuna bo'lish", v -> VektorActions.subscribe(this, item));
         row(context, info, "\uD83D\uDD16 Saqlash", v -> VektorActions.save(this, item));
+        row(context, info, "\uD83D\uDD52 Keyinroq ko'rish", v -> VektorActions.later(this, item));
         row(context, info, "\uD83D\uDCC2 Ro'yxatga qo'shish", v -> VektorActions.playlist(this, item));
         row(context, info, "\u2B07\uFE0F Yuklab olish", v -> VektorActions.download(this, item));
+        row(context, info, "\uD83D\uDCE5 Oflayn to'plamga (Premium)", v -> VektorActions.offline(this, item));
+        row(context, info, "\uD83D\uDCCC Shu joyga xatcho'p (Premium)", v -> addMark());
+        marks = column(context);
+        info.addView(marks);
+        renderMarks(context);
         row(context, info, "\uD83D\uDE34 Uyqu taymeri (Premium)", v -> sleepTimer());
         row(context, info, "\uD83D\uDEA9 Shikoyat qilish", v -> VektorActions.report(this, item));
         TextView description = label(context, item.caption(), 14, HINT);
@@ -140,6 +177,69 @@ public class VektorPlayerActivity extends VektorFragment {
         VektorData.addToList("history", item);
         AndroidUtilities.runOnUIThread(tick, 700);
         return fragmentView;
+    }
+
+    private void repeat() {
+        if (!VektorData.isPremium()) {
+            toast("A-B takrorlash Vektor Premium'da");
+            return;
+        }
+        if (repeatFrom < 0) {
+            repeatFrom = video.position();
+            repeatButton.setText("A...");
+            toast("Boshi belgilandi. Oxirida yana bosing.");
+        } else if (repeatTo < 0 && video.position() > repeatFrom + 1000) {
+            repeatTo = video.position();
+            repeatButton.setText("A-B \u2713");
+        } else {
+            repeatFrom = repeatTo = -1;
+            repeatButton.setText("A-B");
+        }
+    }
+
+    private void addMark() {
+        if (!VektorData.isPremium()) {
+            toast("Xatcho'plar Vektor Premium'da");
+            return;
+        }
+        long at = video.position();
+        ask("Izoh (" + time(at) + ")", note -> {
+            VektorData.addMark(item.key(), at, note);
+            renderMarks(marks.getContext());
+        });
+    }
+
+    private void renderMarks(Context context) {
+        marks.removeAllViews();
+        java.util.ArrayList<String[]> list = VektorData.marks(item.key());
+        for (String[] m : list) {
+            long at = Long.parseLong(m[0]);
+            row(context, marks, "\u25B6 " + time(at) + "  " + m[1], v -> video.seek(at)).setTextColor(accent());
+        }
+        if (!list.isEmpty()) {
+            row(context, marks, "Xatcho'plarni tozalash", v -> {
+                VektorData.clearMarks(item.key());
+                renderMarks(context);
+            });
+        }
+    }
+
+    private void pickQuality() {
+        if (item.qualities.isEmpty()) {
+            toast("Bu videoda faqat bitta sifat bor");
+            return;
+        }
+        CharSequence[] names = new CharSequence[item.qualities.size() + 1];
+        names[0] = "Asl sifat";
+        for (int i = 0; i < item.qualities.size(); i++) {
+            names[i + 1] = VektorData.videoAttribute(item.qualities.get(i)).h + "p \u00B7 "
+                    + AndroidUtilities.formatFileSize(item.qualities.get(i).size);
+        }
+        choose("Video sifati", names, i -> {
+            long at = video.position();
+            item.chosen = i == 0 ? item.doc : item.qualities.get(i - 1);
+            video.play(currentAccount, item, at);
+        });
     }
 
     private void sleepTimer() {
@@ -161,7 +261,8 @@ public class VektorPlayerActivity extends VektorFragment {
     @Override
     public void onPause() {
         super.onPause();
-        if (video != null) {
+        // Premium: the sound goes on in the background
+        if (video != null && !(VektorData.isPremium() && VektorData.prefs().getBoolean("background", true))) {
             video.pause();
         }
     }

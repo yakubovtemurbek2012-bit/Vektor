@@ -40,7 +40,22 @@ public class VektorData {
     private static final String BASE = "https://firestore.googleapis.com/v1/" + PROJECT;
     private static final String KEY = "AIzaSyC9G2kKO1K7f6c89MjoKqfy32eSozRprBo";
     public static final String SUPPORT_USERNAME = "logotipshop10";
-    public static final String OPT_IN_TAG = "#vektor";
+    /** Videos up to this many seconds are Shorts. */
+    public static final int SHORT_SECONDS = 180;
+
+    public static final String[] TOPICS = {"Ta'lim", "Texnologiya", "Sport", "Kulgi", "Musiqa", "Yangiliklar", "O'yinlar", "Oshpazlik", "Ma'rifat", "Bolalar"};
+    private static final String[][] WORDS = {
+            {"ta'lim", "talim", "dars", "maktab", "universitet", "o'rgan", "kurs", "matematika", "ingliz", "english", "ielts", "урок", "обучен"},
+            {"texno", "tech", "dastur", "kod", "python", "java", "android", "iphone", "telefon", "komp", "sun'iy", "startap", "it ", "технолог", "програм"},
+            {"sport", "futbol", "football", "boks", "kurash", "gol ", "liga", "ufc", "shaxmat", "футбол", "спорт"},
+            {"kulgi", "hazil", "prikol", "komed", "latifa", "meme", "mem ", "юмор", "прикол"},
+            {"musiqa", "qo'shiq", "qoshiq", "music", "klip", "konsert", "audio", "muzika", "музык", "песн"},
+            {"yangilik", "xabar", "news", "rasmiy", "новост", "kun.uz", "daryo"},
+            {"o'yin", "oyin", "game", "pubg", "minecraft", "roblox", "stream", "игр"},
+            {"oshpaz", "retsept", "taom", "ovqat", "pishir", "shirinlik", "food", "рецепт", "кухня"},
+            {"ma'rifat", "marifat", "hadis", "qur'on", "quron", "islom", "ziyo", "maruza", "ma'ruza", "ustoz", "kitob", "hikmat"},
+            {"bolalar", "multfilm", "multik", "ertak", "kids", "мульт", "дет"},
+    };
 
     private static final ExecutorService io = Executors.newFixedThreadPool(2);
 
@@ -54,6 +69,28 @@ public class VektorData {
         public TLRPC.Document doc;
         public String username;
         public boolean premium;
+        /** Vektor account of the channel's owner, 0 when not connected. */
+        public long ownerId;
+        private int topic = -2;
+        public ArrayList<TLRPC.Document> qualities = new ArrayList<>();
+        /** The chosen quality; null means automatic. */
+        public TLRPC.Document chosen;
+
+        public TLRPC.Document playDoc() {
+            if (chosen != null) {
+                return chosen;
+            }
+            if (saveTraffic()) {
+                TLRPC.Document small = doc;
+                for (TLRPC.Document d : qualities) {
+                    if (d.size < small.size) {
+                        small = d;
+                    }
+                }
+                return small;
+            }
+            return doc;
+        }
 
         public int id() {
             return msg.messageOwner.id;
@@ -86,11 +123,30 @@ public class VektorData {
         }
 
         public boolean isShort() {
-            if (caption().toLowerCase(Locale.ROOT).contains("#shorts")) {
-                return true;
+            return duration() <= SHORT_SECONDS;
+        }
+
+        /** Index in TOPICS guessed from the words, or -1. */
+        public int topic() {
+            if (topic == -2) {
+                topic = -1;
+                String text = (chat.title + " " + username + " " + caption() + " ").toLowerCase(Locale.ROOT)
+                        .replace('\u2019', '\'').replace('\u2018', '\'').replace('\u02BB', '\'').replace('\u02BC', '\'');
+                int best = 0;
+                for (int i = 0; i < WORDS.length; i++) {
+                    int score = 0;
+                    for (String word : WORDS[i]) {
+                        if ((" " + text).contains((word.length() <= 4 ? " " : "") + word)) {
+                            score++;
+                        }
+                    }
+                    if (score > best) {
+                        best = score;
+                        topic = i;
+                    }
+                }
             }
-            TLRPC.TL_documentAttributeVideo a = videoAttribute(doc);
-            return a != null && a.h > a.w && a.duration <= 90;
+            return topic;
         }
     }
 
@@ -111,6 +167,31 @@ public class VektorData {
 
     public static long myId() {
         return UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+    }
+
+    /** Data saver is on and the phone is not on Wi-Fi. */
+    public static boolean saveTraffic() {
+        return prefs().getBoolean("saver", false) && !ApplicationLoader.isConnectedToWiFi();
+    }
+
+    public static boolean knownOnly() {
+        return prefs().getBoolean("known_only", false);
+    }
+
+    /** Counts Shorts opened today. */
+    public static int countShort(boolean add) {
+        String key = "seen_" + new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
+        int n = prefs().getInt(key, 0);
+        if (add) {
+            prefs().edit().putInt(key, ++n).apply();
+        }
+        return n;
+    }
+
+    public static void forgetFeed() {
+        feedCache = null;
+        feedTime = 0;
+        used.clear();
     }
 
     // ---------- local lists: lines "username \t messageId \t title" ----------
@@ -340,6 +421,155 @@ public class VektorData {
         }
     }
 
+    // ---------- Vektor profiles (emoji and cover color) ----------
+
+    public static class Look {
+        public int emoji = -1;
+        public int color;
+    }
+
+    private static final HashMap<Long, Look> looks = new HashMap<>();
+
+    private static final HashMap<Long, ArrayList<Callback<Look>>> asking = new HashMap<>();
+
+    /** Call on the UI thread; many cards of one owner share a single request. */
+    public static void look(long ownerId, Callback<Look> cb) {
+        Look known = looks.get(ownerId);
+        if (known != null) {
+            cb.done(known, null);
+            return;
+        }
+        if (ownerId <= 0) {
+            cb.done(new Look(), null);
+            return;
+        }
+        ArrayList<Callback<Look>> queue = asking.get(ownerId);
+        if (queue != null) {
+            queue.add(cb);
+            return;
+        }
+        ArrayList<Callback<Look>> first = new ArrayList<>();
+        first.add(cb);
+        asking.put(ownerId, first);
+        io.execute(() -> {
+            Look look = new Look();
+            String error = null;
+            try {
+                JSONObject f = new JSONObject(http("GET", BASE + "/profiles/" + ownerId + "?key=" + KEY, null)).optJSONObject("fields");
+                if (f != null) {
+                    look.emoji = Integer.parseInt(f.getJSONObject("emoji").optString("stringValue", "-1"));
+                    look.color = Integer.parseInt(f.getJSONObject("color").optString("stringValue", "0"));
+                    // premium emojis and covers are shown only while Premium lasts
+                    if ((look.emoji >= VektorEmoji.FREE || look.color != 0) && !premiumOwner(String.valueOf(ownerId))) {
+                        look.color = 0;
+                        if (look.emoji >= VektorEmoji.FREE) {
+                            look.emoji = -1;
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                error = String.valueOf(e.getMessage());
+            }
+            String failed = error;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (failed == null) {
+                    looks.put(ownerId, look);
+                }
+                asking.remove(ownerId);
+                for (Callback<Look> c : first) {
+                    c.done(look, failed);
+                }
+            });
+        });
+    }
+
+    public static int myEmoji() {
+        return prefs().getInt("emoji_" + myId(), -1);
+    }
+
+    public static int myCover() {
+        return prefs().getInt("cover_" + myId(), 0);
+    }
+
+    public static void saveLook(int emoji, int color, Callback<Boolean> cb) {
+        final long id = myId();
+        prefs().edit().putInt("emoji_" + id, emoji).putInt("cover_" + id, color).apply();
+        looks.remove(id);
+        io.execute(() -> {
+            try {
+                JSONObject f = new JSONObject().put("emoji", str(String.valueOf(emoji))).put("color", str(String.valueOf(color)));
+                JSONObject write = new JSONObject()
+                        .put("update", new JSONObject().put("name", PROJECT + "/profiles/" + id).put("fields", f))
+                        .put("updateTransforms", new JSONArray().put(new JSONObject().put("fieldPath", "updatedAt").put("setToServerValue", "REQUEST_TIME")));
+                http("POST", BASE + ":commit?key=" + KEY, new JSONObject().put("writes", new JSONArray().put(write)).toString());
+                post(cb, true, null);
+            } catch (Exception e) {
+                post(cb, false, String.valueOf(e.getMessage()));
+            }
+        });
+    }
+
+    // ---------- bookmarks inside a video ----------
+
+    /** Lines "milliseconds \t note". */
+    public static ArrayList<String[]> marks(String key) {
+        ArrayList<String[]> out = new ArrayList<>();
+        for (String line : prefs().getString("marks_" + key, "").split("\n")) {
+            String[] p = line.split("\t", 2);
+            if (p.length == 2) {
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
+    public static void addMark(String key, long at, String note) {
+        String old = prefs().getString("marks_" + key, "");
+        prefs().edit().putString("marks_" + key, old + at + "\t" + note.replace('\n', ' ').replace('\t', ' ') + "\n").apply();
+    }
+
+    public static void clearMarks(String key) {
+        prefs().edit().remove("marks_" + key).apply();
+    }
+
+    // ---------- watch report ----------
+
+    private static String day(int ago) {
+        return new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date(System.currentTimeMillis() - ago * 86400000L));
+    }
+
+    public static void watched(Item item, int seconds) {
+        String d = day(0);
+        SharedPreferences.Editor e = prefs().edit();
+        e.putInt("watch_" + d, prefs().getInt("watch_" + d, 0) + seconds);
+        if (item.topic() >= 0) {
+            String k = "topic" + item.topic() + "_" + d;
+            e.putInt(k, prefs().getInt(k, 0) + seconds);
+        }
+        e.apply();
+    }
+
+    public static int watchSeconds(int daysAgo) {
+        return prefs().getInt("watch_" + day(daysAgo), 0);
+    }
+
+    public static int shortsCount(int daysAgo) {
+        return prefs().getInt("seen_" + day(daysAgo), 0);
+    }
+
+    public static int topicSeconds(int topic) {
+        int sum = 0;
+        for (int i = 0; i < 7; i++) {
+            sum += prefs().getInt("topic" + topic + "_" + day(i), 0);
+        }
+        return sum;
+    }
+
+    /** Topics chosen for "my feed" (Premium). */
+    public static boolean likesTopic(int topic) {
+        return topic >= 0 && prefs().getBoolean("like_topic" + topic, false);
+    }
+
     // ---------- Telegram ----------
 
     public static void resolveChannel(int account, String username, Callback<TLRPC.Chat> cb) {
@@ -364,28 +594,6 @@ public class VektorData {
         }));
     }
 
-    /** The owner opts a channel in by writing #vektor in its description. */
-    public static void checkOptIn(int account, TLRPC.Chat chat, Callback<Boolean> cb) {
-        String key = "optin_" + chat.id;
-        if (System.currentTimeMillis() - prefs().getLong(key, 0) < 6 * 3600 * 1000L) {
-            cb.done(true, null);
-            return;
-        }
-        TLRPC.TL_channels_getFullChannel req = new TLRPC.TL_channels_getFullChannel();
-        req.channel = MessagesController.getInputChannel(chat);
-        ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            boolean ok = false;
-            if (response instanceof TLRPC.TL_messages_chatFull) {
-                String about = ((TLRPC.TL_messages_chatFull) response).full_chat.about;
-                ok = about != null && about.toLowerCase(Locale.ROOT).contains(OPT_IN_TAG);
-            }
-            if (ok) {
-                prefs().edit().putLong(key, System.currentTimeMillis()).apply();
-            }
-            cb.done(ok, error != null ? error.text : null);
-        }));
-    }
-
     private static ArrayList<Item> toItems(int account, TLRPC.messages_Messages res, TLRPC.Chat chat, String username, boolean premium) {
         ArrayList<Item> out = new ArrayList<>();
         MessagesController.getInstance(account).putUsers(res.users, false);
@@ -399,19 +607,28 @@ public class VektorData {
             item.msg = new MessageObject(account, m, false, true);
             item.chat = chat;
             item.doc = m.media.document;
+            for (TLRPC.Document d : m.media.alt_documents) {
+                TLRPC.TL_documentAttributeVideo a = videoAttribute(d);
+                if (a != null && d.mime_type != null && d.mime_type.startsWith("video/")
+                        && (a.video_codec == null || !a.video_codec.startsWith("av"))) {
+                    item.qualities.add(d);
+                }
+            }
             item.username = username;
             item.premium = premium;
+            Long owner = owners.get(username.toLowerCase(Locale.ROOT));
+            item.ownerId = owner != null ? owner : chat.creator ? myId() : 0;
             out.add(item);
         }
         return out;
     }
 
-    private static void channelVideos(int account, TLRPC.Chat chat, String username, boolean premium, Callback<ArrayList<Item>> cb) {
+    static void channelVideos(int account, TLRPC.Chat chat, String username, boolean premium, Callback<ArrayList<Item>> cb) {
         TLRPC.TL_messages_search req = new TLRPC.TL_messages_search();
         req.peer = MessagesController.getInstance(account).getInputPeer(-chat.id);
         req.q = "";
         req.filter = new TLRPC.TL_inputMessagesFilterVideo();
-        req.limit = 30;
+        req.limit = 50;
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (response instanceof TLRPC.messages_Messages) {
                 cb.done(toItems(account, (TLRPC.messages_Messages) response, chat, username, premium), null);
@@ -446,9 +663,51 @@ public class VektorData {
     private static int feedAccount = -1;
     private static ArrayList<Callback<ArrayList<Item>>> waiting;
 
-    /** All videos of the opted-in channels, subscribed or not. */
+    private static class Source {
+        TLRPC.Chat chat;
+        String username;
+        boolean premium;
+    }
+
+    /** Owner of every connected channel, by lower-case username. */
+    private static final HashMap<String, Long> owners = new HashMap<>();
+
+    /** Channels already shown in this session, so that the next load brings others. */
+    private static final HashSet<Long> used = new HashSet<>();
+
+    private static void addSource(LinkedHashMap<Long, Source> into, TLRPC.Chat chat, boolean premium) {
+        if (chat == null || !ChatObject.isChannelAndNotMegaGroup(chat) || ChatObject.getPublicUsername(chat) == null) {
+            return;
+        }
+        Source s = into.get(chat.id);
+        if (s == null) {
+            s = new Source();
+            s.chat = chat;
+            s.username = ChatObject.getPublicUsername(chat);
+            into.put(chat.id, s);
+        }
+        s.premium |= premium;
+    }
+
+    /** Up to max channels: not yet shown ones first, in random order. */
+    private static ArrayList<Source> pick(LinkedHashMap<Long, Source> from, int max) {
+        ArrayList<Source> all = new ArrayList<>(from.values());
+        Collections.shuffle(all);
+        Collections.sort(all, (a, b) -> (used.contains(a.chat.id) ? 1 : 0) - (used.contains(b.chat.id) ? 1 : 0));
+        return new ArrayList<>(all.subList(0, Math.min(max, all.size())));
+    }
+
+    /**
+     * Videos of public channels: the ones the user follows, the ones Telegram recommends,
+     * and the ones connected to Vektor. A forced load adds more channels to what is already there.
+     */
     public static void feed(int account, boolean force, Callback<ArrayList<Item>> cb) {
-        if (!force && feedCache != null && feedAccount == account && System.currentTimeMillis() - feedTime < 5 * 60 * 1000) {
+        if (feedAccount != account) {
+            feedCache = null;
+            feedTime = 0;
+            used.clear();
+        }
+        if (!force && feedCache != null && System.currentTimeMillis() - feedTime < 5 * 60 * 1000) {
             cb.done(visible(feedCache), null);
             return;
         }
@@ -458,80 +717,186 @@ public class VektorData {
         }
         waiting = new ArrayList<>();
         waiting.add(cb);
+        feedAccount = account;
         refreshPremium(null);
         documents("blocked", (blocked, e1) -> {
             HashSet<String> blockedIds = new HashSet<>();
             for (JSONObject b : blocked) {
                 blockedIds.add(b.optString("_id"));
             }
-            documents("channels", (channels, e2) -> {
-                if (channels.isEmpty()) {
-                    finishFeed(account, new ArrayList<Item>(), blockedIds, e2);
-                    return;
+            popularSources(account, popular -> connectedSources(account, connected -> {
+                MessagesController controller = MessagesController.getInstance(account);
+                LinkedHashMap<Long, Source> followed = new LinkedHashMap<>();
+                ArrayList<TLRPC.Dialog> dialogs = controller.getAllDialogs();
+                for (int i = 0; i < dialogs.size(); i++) {
+                    if (dialogs.get(i).id < 0) {
+                        addSource(followed, controller.getChat(-dialogs.get(i).id), false);
+                    }
                 }
-                Collections.shuffle(channels);
-                int count = Math.min(channels.size(), 25);
-                io.execute(() -> {
-                    HashMap<String, Boolean> premium = new HashMap<>();
-                    for (int i = 0; i < count; i++) {
-                        String owner = channels.get(i).optString("ownerId");
-                        if (!premium.containsKey(owner)) {
-                            premium.put(owner, premiumOwner(owner));
+                ConnectionsManager.getInstance(account).sendRequest(new TLRPC.TL_channels_getChannelRecommendations(), (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                    LinkedHashMap<Long, Source> recommended = new LinkedHashMap<>();
+                    if (response instanceof TLRPC.messages_Chats) {
+                        ArrayList<TLRPC.Chat> chats = ((TLRPC.messages_Chats) response).chats;
+                        controller.putChats(chats, false);
+                        for (TLRPC.Chat chat : chats) {
+                            addSource(recommended, chat, false);
                         }
                     }
-                    AndroidUtilities.runOnUIThread(() -> {
-                        LinkedHashMap<String, Item> all = new LinkedHashMap<>();
-                        int[] left = {count};
-                        Runnable one = () -> {
-                            if (--left[0] == 0) {
-                                finishFeed(account, new ArrayList<>(all.values()), blockedIds, null);
-                            }
-                        };
-                        for (int i = 0; i < count; i++) {
-                            String username = channels.get(i).optString("username");
-                            boolean isPremium = Boolean.TRUE.equals(premium.get(channels.get(i).optString("ownerId")));
-                            resolveChannel(account, username, (chat, err) -> {
-                                if (chat == null || !ChatObject.isChannel(chat)) {
-                                    one.run();
-                                    return;
-                                }
-                                checkOptIn(account, chat, (ok, err2) -> {
-                                    if (!ok) {
-                                        one.run();
-                                        return;
-                                    }
-                                    channelVideos(account, chat, username, isPremium, (items, err3) -> {
-                                        for (Item it : items) {
-                                            all.put(it.key(), it);
-                                        }
-                                        one.run();
-                                    });
-                                });
-                            });
+                    LinkedHashMap<Long, Source> chosen = new LinkedHashMap<>();
+                    for (LinkedHashMap<Long, Source> group : java.util.Arrays.asList(connected, followed, popular, recommended)) {
+                        if ((group == recommended || group == popular) && knownOnly()) {
+                            continue;
                         }
-                    });
-                });
+                        for (Source s : pick(group, group == followed ? 10 : 8)) {
+                            addSource(chosen, s.chat, s.premium);
+                        }
+                    }
+                    load(account, new ArrayList<>(chosen.values()), blockedIds);
+                }));
+            }));
+        });
+    }
+
+    /** Channels whose owners connected them, Premium ones first. */
+    public static void connectedChannels(int account, Callback<ArrayList<Item>> cb) {
+        connectedSources(account, sources -> {
+            ArrayList<Item> out = new ArrayList<>();
+            for (Source s : sources.values()) {
+                Item i = new Item();
+                i.chat = s.chat;
+                i.username = s.username;
+                i.premium = s.premium;
+                out.add(i);
+            }
+            Collections.sort(out, (a, b) -> (b.premium ? 1 : 0) - (a.premium ? 1 : 0));
+            cb.done(out, null);
+        });
+    }
+
+    private interface Sources {
+        void accept(LinkedHashMap<Long, Source> sources);
+    }
+
+    /** Finds the channels by username; a slow answer does not hold back the rest for more than 8 s. */
+    private static void resolveAll(int account, ArrayList<String> names, ArrayList<Boolean> premium, Sources done) {
+        LinkedHashMap<Long, Source> out = new LinkedHashMap<>();
+        if (names.isEmpty()) {
+            done.accept(out);
+            return;
+        }
+        int[] left = {names.size()};
+        boolean[] sent = {false};
+        Runnable finish = () -> {
+            if (!sent[0]) {
+                sent[0] = true;
+                done.accept(out);
+            }
+        };
+        AndroidUtilities.runOnUIThread(finish, 8000);
+        for (int i = 0; i < names.size(); i++) {
+            boolean isPremium = premium != null && premium.get(i);
+            resolveChannel(account, names.get(i), (chat, err) -> {
+                if (chat != null && !sent[0]) {
+                    addSource(out, chat, isPremium);
+                }
+                if (--left[0] == 0) {
+                    finish.run();
+                }
+            });
+        }
+    }
+
+    /** Popular channels chosen in the admin panel. */
+    private static void popularSources(int account, Sources done) {
+        documents("popular", (list, e) -> {
+            Collections.shuffle(list);
+            ArrayList<String> names = new ArrayList<>();
+            for (int i = 0; i < list.size() && names.size() < 10; i++) {
+                String name = list.get(i).optString("username");
+                if (name.length() > 0) {
+                    names.add(name);
+                }
+            }
+            resolveAll(account, names, null, done);
+        });
+    }
+
+    private static void connectedSources(int account, Sources done) {
+        documents("channels", (channels, e) -> {
+            for (JSONObject c : channels) {
+                try {
+                    owners.put(c.optString("_id"), Long.parseLong(c.optString("ownerId")));
+                } catch (Exception ignore) {
+                }
+            }
+            Collections.shuffle(channels);
+            int count = Math.min(channels.size(), 8);
+            io.execute(() -> {
+                ArrayList<String> names = new ArrayList<>();
+                ArrayList<Boolean> premium = new ArrayList<>();
+                for (int i = 0; i < count; i++) {
+                    names.add(channels.get(i).optString("username"));
+                    premium.add(premiumOwner(channels.get(i).optString("ownerId")));
+                }
+                AndroidUtilities.runOnUIThread(() -> resolveAll(account, names, premium, done));
             });
         });
     }
 
-    private static void finishFeed(int account, ArrayList<Item> items, HashSet<String> blocked, String error) {
+    private static void load(int account, ArrayList<Source> sources, HashSet<String> blocked) {
+        LinkedHashMap<String, Item> found = new LinkedHashMap<>();
+        if (sources.isEmpty()) {
+            finishFeed(account, found, blocked);
+            return;
+        }
+        int[] left = {sources.size()};
+        boolean[] sent = {false};
+        Runnable finish = () -> {
+            if (!sent[0]) {
+                sent[0] = true;
+                finishFeed(account, found, blocked);
+            }
+        };
+        // a slow channel (flood wait) must not hold back the others
+        AndroidUtilities.runOnUIThread(finish, 10000);
+        for (Source s : sources) {
+            used.add(s.chat.id);
+            channelVideos(account, s.chat, s.username, s.premium, (items, error) -> {
+                for (Item it : items) {
+                    found.put(it.key(), it);
+                }
+                if (--left[0] == 0) {
+                    finish.run();
+                }
+            });
+        }
+    }
+
+    private static void finishFeed(int account, LinkedHashMap<String, Item> found, HashSet<String> blocked) {
+        boolean nothingNew = found.isEmpty();
+        if (feedCache != null) {
+            for (Item it : feedCache) {
+                if (!found.containsKey(it.key()) && found.size() < 1500) {
+                    found.put(it.key(), it);
+                }
+            }
+        }
+        ArrayList<Item> items = new ArrayList<>(found.values());
         for (int i = items.size() - 1; i >= 0; i--) {
             if (blocked.contains(items.get(i).key())) {
                 items.remove(i);
             }
         }
         Collections.sort(items, (a, b) -> b.msg.messageOwner.date - a.msg.messageOwner.date);
-        if (error == null) {
+        if (feedAccount == account && !items.isEmpty()) {
             feedCache = items;
             feedTime = System.currentTimeMillis();
-            feedAccount = account;
         }
         ArrayList<Callback<ArrayList<Item>>> w = waiting;
         waiting = null;
         if (w != null) {
             for (Callback<ArrayList<Item>> c : w) {
-                c.done(visible(items), error);
+                c.done(visible(items), nothingNew && items.isEmpty() ? "Video topilmadi" : null);
             }
         }
     }
@@ -556,6 +921,9 @@ public class VektorData {
         }
         Collections.shuffle(normal);
         Collections.shuffle(premium);
+        if (isPremium()) {
+            Collections.sort(normal, (a, b) -> (likesTopic(b.topic()) ? 1 : 0) - (likesTopic(a.topic()) ? 1 : 0));
+        }
         ArrayList<Item> out = new ArrayList<>();
         int n = 0, p = 0;
         while (n < normal.size() || p < premium.size()) {

@@ -328,12 +328,23 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     public void onResume() {
         super.onResume();
         blur3_updateColors();
+        applyVektorAccent();
         checkContactsTabBadge();
         checkUnreadCount(true);
         checkOptionalTabs();
         checkReplacedFragments(false);
 
         showAccountChangeHint();
+    }
+
+    private void applyVektorAccent() {
+        if (tabsView != null) {
+            for (int i = 0; i < tabsView.getChildCount(); i++) {
+                if (tabsView.getChildAt(i) instanceof GlassTabView) {
+                    ((GlassTabView) tabsView.getChildAt(i)).setAccent(VektorFragment.accent());
+                }
+            }
+        }
     }
 
     private void checkContactsTabBadge() {
@@ -459,7 +470,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         updateLayout();
         checkUnreadCount(false);
+        VektorFragment.accentChanged = this::applyVektorAccent;
+        applyVektorAccent();
         VektorSplash.show(context, contentView);
+        VektorHoliday.check(currentAccount, contentView);
         return contentView;
     }
 

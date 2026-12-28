@@ -29,6 +29,11 @@ class VektorSplash {
         parent.addView(splash, new FrameLayout.LayoutParams(-1, -1));
         splash.setElevation(AndroidUtilities.dp(32));
         text.animate().scaleX(1f).scaleY(1f).setDuration(450).start();
+        if (VektorData.isPremium() && VektorData.myEmoji() >= 0) {
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(AndroidUtilities.dp(110), AndroidUtilities.dp(110), Gravity.CENTER);
+            lp.bottomMargin = AndroidUtilities.dp(170);
+            splash.addView(new VektorEmoji(context, VektorData.myEmoji()), lp);
+        }
         AndroidUtilities.runOnUIThread(() -> text.setText("Vektor"), 500);
         AndroidUtilities.runOnUIThread(() -> splash.animate().alpha(0f).setDuration(300).withEndAction(() -> parent.removeView(splash)).start(), 1300);
     }

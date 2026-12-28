@@ -50,7 +50,7 @@ public class VektorVideoView extends FrameLayout {
         release();
         TextureViewReset();
         try {
-            Uri uri = VideoPlayer.VideoUri.getUri(account, item.doc, FileLoader.getInstance(account).getFileReference(item.msg));
+            Uri uri = VideoPlayer.VideoUri.getUri(account, item.playDoc(), FileLoader.getInstance(account).getFileReference(item.msg));
             VideoPlayer p = new VideoPlayer();
             player = p;
             p.setDelegate(new VideoPlayer.VideoPlayerDelegate() {
@@ -89,6 +89,42 @@ public class VektorVideoView extends FrameLayout {
         } catch (Exception e) {
             FileLog.e(e);
         }
+    }
+
+    /** A video file on the phone. */
+    public void playFile(Uri uri) {
+        release();
+        VideoPlayer p = new VideoPlayer();
+        player = p;
+        p.setDelegate(new VideoPlayer.VideoPlayerDelegate() {
+            @Override
+            public void onStateChanged(boolean playWhenReady, int playbackState) {
+            }
+
+            @Override
+            public void onError(VideoPlayer videoPlayer, Exception e) {
+                FileLog.e(e);
+            }
+
+            @Override
+            public void onVideoSizeChanged(int width, int height, int unappliedRotationDegrees, float pixelWidthHeightRatio) {
+                if (width > 0 && height > 0) {
+                    ratio = width * pixelWidthHeightRatio / height;
+                    requestLayout();
+                }
+            }
+
+            @Override
+            public void onRenderedFirstFrame() {
+            }
+        });
+        p.setTextureView(texture);
+        p.preparePlayer(uri, "other");
+        p.play();
+    }
+
+    public boolean isPlaying() {
+        return player != null && player.isPlaying();
     }
 
     private void TextureViewReset() {

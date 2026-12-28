@@ -13,6 +13,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.tgnet.TLRPC;
@@ -20,6 +21,7 @@ import org.telegram.ui.Components.BackupImageView;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -34,13 +36,29 @@ public class VektorVideosActivity extends VektorFragment {
     private String query = "";
     private boolean loading;
 
+    /** Set when this is one channel's page. */
+    private final TLRPC.Chat channel;
+    private boolean trend;
+    private int topic = -1;
+    private int shownAccent;
+
     public VektorVideosActivity() {
+        channel = null;
         inTabs = true;
+    }
+
+    public VektorVideosActivity(TLRPC.Chat channel) {
+        this.channel = channel;
     }
 
     @Override
     public View createView(Context context) {
-        LinearLayout page = page(context, "Videolar");
+        LinearLayout page = page(context, channel == null ? "Videolar" : channel.title);
+        shownAccent = accent();
+        if (channel != null) {
+            cover(context, page);
+            row(context, page, "Kanalni ochish / obuna bo'lish", v -> VektorActions.openChannel(this, channel.id));
+        }
 
         EditText search = input(context, "Qidirish");
         search.setSingleLine(true);
@@ -87,11 +105,11 @@ public class VektorVideosActivity extends VektorFragment {
             cards.removeAllViews();
             cards.addView(label(context, "Yuklanmoqda...", 15, HINT));
         }
-        VektorData.feed(currentAccount, force, (list, error) -> {
+        VektorData.Callback<ArrayList<VektorData.Item>> done = (list, error) -> {
             loading = false;
             items.clear();
             for (VektorData.Item i : list) {
-                if (!i.isShort()) {
+                if (channel != null || !i.isShort()) {
                     items.add(i);
                 }
             }
@@ -100,7 +118,24 @@ public class VektorVideosActivity extends VektorFragment {
             if (error != null) {
                 toast("Yuklanmadi: " + error);
             }
-        });
+        };
+        if (channel == null) {
+            VektorData.feed(currentAccount, force, done);
+        } else {
+            VektorData.channelVideos(currentAccount, channel, ChatObject.getPublicUsername(channel), false, done);
+        }
+    }
+
+    @Override
+    public void onBecomeFullyVisible() {
+        super.onBecomeFullyVisible();
+        if (cards != null && shownAccent != accent()) {
+            shownAccent = accent();
+            Context context = cards.getContext();
+            titleView.setTextColor(shownAccent);
+            renderChips(context);
+            render(context);
+        }
     }
 
     private void renderChips(Context context) {
@@ -113,13 +148,33 @@ public class VektorVideosActivity extends VektorFragment {
             }
         }
         chips.removeAllViews();
-        chip(context, "\u21BB Yangilash", () -> load(context, true));
+        chip(context, "\u21BB Yana yuklash", () -> load(context, true));
         chip(context, "Hammasi", () -> {
+            trend = false;
+            topic = -1;
             query = "";
             render(context);
         });
+        if (channel == null) {
+            chip(context, "\uD83D\uDD25 Trend", () -> {
+                trend = true;
+                query = "";
+                render(context);
+            });
+            chip(context, "\uD83D\uDCE2 Tavsiya kanallar", this::showChannels);
+        }
+        for (int i = 0; i < VektorData.TOPICS.length; i++) {
+            int index = i;
+            chip(context, VektorData.TOPICS[i], () -> {
+                topic = index;
+                trend = false;
+                query = "";
+                render(context);
+            });
+        }
         for (String tag : tags.keySet()) {
             chip(context, tag, () -> {
+                topic = -1;
                 query = tag;
                 render(context);
             });
@@ -138,25 +193,98 @@ public class VektorVideosActivity extends VektorFragment {
     private void render(Context context) {
         cards.removeAllViews();
         int shown = 0;
-        for (VektorData.Item item : items) {
+        ArrayList<VektorData.Item> ordered = new ArrayList<>(items);
+        if (trend) {
+            long week = System.currentTimeMillis() / 1000 - 7 * 24 * 3600;
+            ArrayList<VektorData.Item> recent = new ArrayList<>();
+            for (VektorData.Item i : ordered) {
+                if (i.msg.messageOwner.date > week) {
+                    recent.add(i);
+                }
+            }
+            Collections.sort(recent, (a, b) -> b.msg.messageOwner.views - a.msg.messageOwner.views);
+            ordered = recent;
+        } else if (channel == null && VektorData.isPremium()) {
+            // my feed: chosen topics first, the order inside stays by date
+            Collections.sort(ordered, (a, b) -> (VektorData.likesTopic(b.topic()) ? 1 : 0) - (VektorData.likesTopic(a.topic()) ? 1 : 0));
+        }
+        for (VektorData.Item item : ordered) {
+            if (topic >= 0 && item.topic() != topic) {
+                continue;
+            }
             if (query.length() > 0 && !(item.caption() + " " + item.chat.title).toLowerCase(Locale.ROOT).contains(query)) {
                 continue;
             }
             cards.addView(card(context, item));
-            if (++shown >= 40) {
+            if (++shown >= 100) {
                 break;
             }
         }
         if (shown == 0) {
-            TextView empty = label(context, items.isEmpty() ? "Hozircha video yo'q. Profil \u2192 Kanal ulash orqali qo'shing." : "Hech narsa topilmadi", 15, HINT);
+            TextView empty = label(context, items.isEmpty() ? "Video topilmadi. \"Yana yuklash\"ni bosing." : "Hech narsa topilmadi", 15, HINT);
             empty.setPadding(0, dp(24), 0, 0);
             cards.addView(empty);
         }
     }
 
+    /** The top of a channel page: the owner's color and emoji. */
+    private void cover(Context context, LinearLayout page) {
+        LinearLayout box = column(context);
+        box.setGravity(android.view.Gravity.CENTER);
+        box.setPadding(dp(12), dp(16), dp(12), dp(16));
+        box.setBackground(round(CARD, 18));
+        page.addView(box, new LinearLayout.LayoutParams(-1, -2));
+        box.addView(label(context, channel.title, 18, TEXT));
+        String username = ChatObject.getPublicUsername(channel);
+        if (username == null) {
+            return;
+        }
+        VektorData.documents("channels", (list, error) -> {
+            long ownerId = channel.creator ? VektorData.myId() : 0;
+            for (org.json.JSONObject o : list) {
+                if (o.optString("_id").equalsIgnoreCase(username)) {
+                    try {
+                        ownerId = Long.parseLong(o.optString("ownerId"));
+                    } catch (Exception ignore) {
+                    }
+                }
+            }
+            VektorData.look(ownerId, (look, e) -> {
+                if (look.color != 0) {
+                    android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                            android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{look.color, CARD});
+                    g.setCornerRadius(dp(18));
+                    box.setBackground(g);
+                }
+                if (VektorEmoji.valid(look.emoji)) {
+                    VektorEmoji emoji = new VektorEmoji(context, look.emoji);
+                    emoji.setOnClickListener(v -> VektorEmoji.sheet(this, look.emoji));
+                    box.addView(emoji, 0, new LinearLayout.LayoutParams(dp(96), dp(96)));
+                }
+            });
+        });
+    }
+
+    private void showChannels() {
+        toast("Yuklanmoqda...");
+        VektorData.connectedChannels(currentAccount, (list, error) -> {
+            if (list.isEmpty()) {
+                toast("Hali ulangan kanal yo'q");
+                return;
+            }
+            CharSequence[] names = new CharSequence[list.size()];
+            for (int i = 0; i < names.length; i++) {
+                names[i] = (list.get(i).premium ? "\u2B50 " : "") + list.get(i).chat.title;
+            }
+            choose("Tavsiya kanallar", names, i -> VektorActions.channelPage(this, list.get(i).chat));
+        });
+    }
+
     private View card(Context context, VektorData.Item item) {
         LinearLayout card = column(context);
-        card.setBackground(round(CARD, 14));
+        android.graphics.drawable.GradientDrawable background = round(CARD, 14);
+        background.setStroke(dp(1), soft());
+        card.setBackground(background);
         card.setPadding(dp(8), dp(8), dp(8), dp(10));
 
         BackupImageView image = new BackupImageView(context);
@@ -174,7 +302,10 @@ public class VektorVideosActivity extends VektorFragment {
         card.addView(title);
 
         String date = new SimpleDateFormat("dd.MM.yyyy", Locale.US).format(new Date(item.msg.messageOwner.date * 1000L));
-        TextView sub = label(context, item.chat.title + " \u00B7 " + VektorPlayerActivity.time(item.duration() * 1000L)
+        LinearLayout name = nameRow(context, item.chat.title, 13, TEXT, item.ownerId);
+        name.setPadding(dp(4), 0, 0, 0);
+        card.addView(name);
+        TextView sub = label(context, VektorPlayerActivity.time(item.duration() * 1000L)
                 + " \u00B7 " + item.msg.messageOwner.views + " ko'rish \u00B7 " + date, 13, HINT);
         sub.setPadding(dp(4), 0, 0, 0);
         card.addView(sub);
