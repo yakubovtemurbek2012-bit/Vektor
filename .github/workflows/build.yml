@@ -81,7 +81,7 @@ jobs:
           ORG_GRADLE_PROJECT_RELEASE_STORE_PASSWORD: ${{ secrets.KEY_PASS }}
           ORG_GRADLE_PROJECT_RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASS }}
           ORG_GRADLE_PROJECT_RELEASE_KEY_ALIAS: vektor
-        run: bash gradlew :TMessagesProj_App:assembleAfatDebug --stacktrace
+        run: bash gradlew :TMessagesProj_App:assembleAfatRelease --stacktrace
       - name: APK ni saqlash
         uses: actions/upload-artifact@v4
         with:
