@@ -1102,6 +1102,19 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
 
     private boolean showingSavedMessagesHint;
 
+    /** The Vektor badge next to the name, when the place is free. */
+    private void vektorBadge(TLRPC.User user) {
+        if (user == null || user.self || user.bot) {
+            return;
+        }
+        int badge = org.telegram.ui.VektorData.peek(user.id, () -> updateSubtitle(false));
+        android.graphics.drawable.Drawable right = titleTextView.getRightDrawable();
+        if (badge >= 0 && (right == null || right instanceof org.telegram.ui.VektorEmoji.Still)) {
+            titleTextView.setRightDrawable(new org.telegram.ui.VektorEmoji.Still(badge, org.telegram.messenger.AndroidUtilities.dp(20)));
+            titleTextView.setRightDrawableOnClick(v -> org.telegram.ui.VektorEmoji.sheet(parentFragment, badge, user.id));
+        }
+    }
+
     public void updateSubtitle(boolean animated) {
         if (parentFragment == null) {
             return;
@@ -1112,6 +1125,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         }
         TLRPC.User user = parentFragment.getCurrentUser();
         TLRPC.Chat chat = parentFragment.getCurrentChat();
+        vektorBadge(user);
         boolean showSavedMessagesHint = (
             UserObject.isUserSelf(user) &&
             parentFragment.getChatMode() == ChatActivity.MODE_DEFAULT &&

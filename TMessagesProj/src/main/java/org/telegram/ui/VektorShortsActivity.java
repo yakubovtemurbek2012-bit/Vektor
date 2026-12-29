@@ -103,7 +103,7 @@ public class VektorShortsActivity extends VektorFragment {
         hint.setOnClickListener(v -> load(true));
         root.addView(hint, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
 
-        heart = label(context, "\u2764\uFE0F", 80, TEXT);
+        heart = label(context, "\u2665", 96, 0xFFF43F5E);
         heart.setAlpha(0);
         root.addView(heart, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
@@ -142,7 +142,8 @@ public class VektorShortsActivity extends VektorFragment {
         sideParams.bottomMargin = dp(10);
         root.addView(side, sideParams);
 
-        TextView search = label(context, "\uD83D\uDD0D", 22, TEXT);
+        TextView search = label(context, "", 22, TEXT);
+        VektorIcon.set(search, "\uD83D\uDD0D", TEXT, false);
         search.setPadding(dp(14), dp(10), dp(14), dp(10));
         search.setOnClickListener(v -> ask("Qidirish yoki #heshtag", this::filter));
         root.addView(search, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT));
@@ -153,7 +154,8 @@ public class VektorShortsActivity extends VektorFragment {
     }
 
     private void sideButton(Context context, String icon, String name, Runnable action) {
-        TextView t = label(context, icon + "\n" + name, 12, TEXT);
+        TextView t = label(context, "", 12, TEXT);
+        VektorIcon.set(t, icon + "\n" + name, TEXT, true);
         t.setGravity(Gravity.CENTER);
         t.setShadowLayer(dp(3), 0, 0, 0xFF000000);
         t.setPadding(0, dp(8), 0, dp(8));
@@ -199,32 +201,42 @@ public class VektorShortsActivity extends VektorFragment {
             return;
         }
         loading = true;
-        if (items.isEmpty()) {
-            hint.setText("Yuklanmoqda...");
+        all.clear();
+        items.clear();
+        index = -1;
+        hint.setText("Yuklanmoqda...");
+        VektorData.feed(currentAccount, force, this::merge);
+    }
+
+    /** Adds the Shorts that are new; starts playing when nothing was shown yet. */
+    private void merge(ArrayList<VektorData.Item> list, String error) {
+        loading = false;
+        java.util.HashSet<String> have = new java.util.HashSet<>();
+        for (VektorData.Item i : all) {
+            have.add(i.key());
         }
-        VektorData.feed(currentAccount, force, (list, error) -> {
-            loading = false;
-            all.clear();
-            for (VektorData.Item i : list) {
-                if (i.isShort()) {
-                    all.add(i);
-                }
+        ArrayList<VektorData.Item> fresh = new ArrayList<>();
+        for (VektorData.Item i : list) {
+            if (i.isShort() && !have.contains(i.key())) {
+                fresh.add(i);
             }
-            items.clear();
-            items.addAll(VektorData.mix(all));
-            index = -1;
-            if (items.isEmpty()) {
-                video.release();
-                info.setText("");
-                side.setVisibility(android.view.View.GONE);
-                hint.setClickable(true);
-                hint.setText(error != null ? "Yuklanmadi. Qayta urinish uchun bosing." : "Shorts topilmadi.\nBoshqa kanallarni ko'rish uchun bosing.");
-            } else {
-                hint.setText("");
-                side.setVisibility(android.view.View.VISIBLE);
-                show(0, 1);
-            }
-        });
+        }
+        all.addAll(fresh);
+        items.addAll(VektorData.mix(fresh));
+        if (index >= 0) {
+            return;
+        }
+        if (items.isEmpty()) {
+            video.release();
+            info.setText("");
+            side.setVisibility(android.view.View.GONE);
+            hint.setClickable(true);
+            hint.setText(error != null ? "Yuklanmadi. Qayta urinish uchun bosing." : "Shorts topilmadi.\nBoshqa kanallarni ko'rish uchun bosing.");
+        } else {
+            hint.setText("");
+            side.setVisibility(android.view.View.VISIBLE);
+            show(0, 1);
+        }
     }
 
     /** Near the end: bring videos from further channels. */
@@ -233,21 +245,17 @@ public class VektorShortsActivity extends VektorFragment {
             return;
         }
         loading = true;
-        VektorData.feed(currentAccount, true, (list, error) -> {
-            loading = false;
-            java.util.HashSet<String> have = new java.util.HashSet<>();
-            for (VektorData.Item i : all) {
-                have.add(i.key());
+        VektorData.feed(currentAccount, true, this::merge);
+    }
+
+    /** Starts downloading the next Short before it is needed. */
+    private void preload() {
+        if (index + 1 < items.size() && !VektorData.saveTraffic()) {
+            VektorData.Item next = items.get(index + 1);
+            if (next.playDoc().size < 15 * 1024 * 1024) {
+                org.telegram.messenger.FileLoader.getInstance(currentAccount).loadFile(next.playDoc(), next.msg, org.telegram.messenger.FileLoader.PRIORITY_LOW, 0);
             }
-            ArrayList<VektorData.Item> fresh = new ArrayList<>();
-            for (VektorData.Item i : list) {
-                if (i.isShort() && !have.contains(i.key())) {
-                    fresh.add(i);
-                }
-            }
-            all.addAll(fresh);
-            items.addAll(VektorData.mix(fresh));
-        });
+        }
     }
 
     private void filter(String q) {
@@ -297,8 +305,8 @@ public class VektorShortsActivity extends VektorFragment {
         VektorData.look(shownOwner, (look, error) -> {
             if (current() == item && VektorEmoji.valid(look.emoji) && owner.getChildCount() == 0) {
                 VektorEmoji e = new VektorEmoji(owner.getContext(), look.emoji);
-                e.setOnClickListener(v -> VektorEmoji.sheet(this, look.emoji));
-                owner.addView(e, new LinearLayout.LayoutParams(dp(44), dp(44)));
+                e.setOnClickListener(v -> VektorEmoji.sheet(this, look.emoji, shownOwner));
+                owner.addView(e, new LinearLayout.LayoutParams(VektorEmoji.widthFor(look.emoji, dp(44)), dp(44)));
             }
         });
         video.setLoop(false);
@@ -316,6 +324,7 @@ public class VektorShortsActivity extends VektorFragment {
             } else {
                 hint.setText("");
                 video.play(currentAccount, item, 0);
+                preload();
             }
         } else {
             video.release();

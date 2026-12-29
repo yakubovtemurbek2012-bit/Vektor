@@ -25,10 +25,11 @@ import android.widget.TextView;
 
 import java.util.Random;
 
-/** An animated Vektor emoji. The first FREE ones are for everyone, the rest need Vektor Premium. */
+/** A Vektor badge: a picture or a word. The first FREE ones are for everyone, the rest need Vektor Premium. */
 public class VektorEmoji extends View {
 
     public static final int FREE = 5;
+    public static final int VEKTOR = 5;
 
     private static class Layer {
         boolean stroke;
@@ -37,7 +38,7 @@ public class VektorEmoji extends View {
         Path path;
     }
 
-    private static final Layer[][] cache = new Layer[64][];
+    private static final Layer[][] cache = new Layer[VektorEmojiData.PICTURES][];
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int id;
@@ -64,44 +65,41 @@ public class VektorEmoji extends View {
         return valid(id) ? VektorEmojiData.NAMES[id] : "";
     }
 
+    public static boolean isWord(int id) {
+        return id >= VektorEmojiData.PICTURES && valid(id);
+    }
+
+    /** Word badges are wider than they are tall. */
+    public static int widthFor(int id, int height) {
+        return isWord(id) ? height * 12 / 5 : height;
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         if (!valid(id) || getWidth() == 0) {
             return;
         }
-        draw(canvas, paint, id, getWidth() / 2f, getHeight() / 2f, Math.min(getWidth(), getHeight()) * 0.9f, SystemClock.uptimeMillis() + shift);
-        postInvalidateDelayed(33);
+        float size = isWord(id) ? Math.min(getWidth() / 2.4f, getHeight()) : Math.min(getWidth(), getHeight());
+        draw(canvas, paint, id, getWidth() / 2f, getHeight() / 2f, size * 0.96f, SystemClock.uptimeMillis() + shift);
+        postInvalidateDelayed(40);
     }
 
-    /** Draws emoji id centred at cx, cy; time drives its movement. */
+    /** Draws badge id centred at cx, cy with the given height; time moves a light over it. */
     static void draw(Canvas canvas, Paint paint, int id, float cx, float cy, float size, long time) {
-        Layer[] layers = layers(id);
-        float t = time / 1000f;
-        float wave = (float) Math.sin(t * 2.6f);
+        int alpha = paint.getAlpha();
+        // once every few seconds a glint passes: quiet, not bouncing
+        float phase = time < 0 ? 2f : (time % 3600) / 900f;
         canvas.save();
         canvas.translate(cx, cy);
-        switch (VektorEmojiData.ANIM[id]) {
-            case 0:
-                canvas.translate(0, wave * size * 0.04f);
-                break;
-            case 1:
-                canvas.rotate(wave * 7f);
-                break;
-            case 2:
-                float s = 1f + 0.07f * Math.abs((float) Math.sin(t * 3f));
-                canvas.scale(s, s);
-                break;
-            case 3:
-                canvas.rotate((t * 30f) % 360f);
-                break;
-            default:
-                canvas.scale(1f + 0.03f * wave, 1f + 0.03f * wave);
-                break;
+        if (isWord(id)) {
+            word(canvas, paint, id, size, alpha, phase);
+            canvas.restore();
+            paint.setAlpha(alpha);
+            return;
         }
         canvas.scale(size / 100f, size / 100f);
         canvas.translate(-50, -50);
-        int alpha = paint.getAlpha();
-        for (Layer l : layers) {
+        for (Layer l : layers(id)) {
             paint.setStyle(l.stroke ? Paint.Style.STROKE : Paint.Style.FILL);
             paint.setStrokeWidth(l.width);
             paint.setStrokeCap(Paint.Cap.ROUND);
@@ -118,7 +116,109 @@ public class VektorEmoji extends View {
             canvas.drawPath(l.path, paint);
         }
         paint.setShader(null);
+        if (phase < 1f) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(3f);
+            paint.setColor(0xFFFFFFFF);
+            paint.setAlpha((int) (alpha * 0.9f * Math.sin(phase * Math.PI)));
+            canvas.drawArc(new RectF(5, 5, 95, 95), 130 + phase * 270, 38, false, paint);
+        }
+        paint.setAlpha(alpha);
         canvas.restore();
+    }
+
+    private static void word(Canvas canvas, Paint paint, int id, float size, int alpha, float phase) {
+        int style = (id - VektorEmojiData.PICTURES) % 4;
+        boolean gold = style == 0 || style == 2;
+        boolean solid = style >= 2;
+        float h = size * 0.72f, w = size * 2.3f;
+        RectF plate = new RectF(-w / 2, -h / 2, w / 2, h / 2);
+        int[] metal = gold ? new int[]{0xFFFFF3C4, 0xFFE3B341, 0xFF8C6415} : new int[]{0xFFFFFFFF, 0xFFB8C0CC, 0xFF5B6472};
+        Shader shine = new LinearGradient(plate.left, plate.top, plate.right, plate.bottom, metal, null, Shader.TileMode.CLAMP);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xFF15121C);
+        paint.setAlpha(alpha);
+        if (solid) {
+            paint.setShader(shine);
+        }
+        canvas.drawRoundRect(plate, h * 0.28f, h * 0.28f, paint);
+        paint.setShader(shine);
+        if (!solid) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(h * 0.08f);
+            canvas.drawRoundRect(plate, h * 0.28f, h * 0.28f, paint);
+        }
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(solid ? 0xFF17130A : gold ? 0xFFF2CC60 : 0xFFDDE3EC);
+        paint.setAlpha(alpha);
+        paint.setFakeBoldText(true);
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTextSize(h * 0.55f);
+        String text = name(id);
+        float room = w * 0.86f, need = paint.measureText(text);
+        if (need > room) {
+            paint.setTextSize(h * 0.55f * room / need);
+        }
+        canvas.drawText(text, 0, paint.getTextSize() * 0.36f, paint);
+        paint.setFakeBoldText(false);
+        paint.setTextAlign(Paint.Align.LEFT);
+        if (phase < 1f) {
+            float x = plate.left + h * 0.3f + phase * (w - h * 0.9f);
+            paint.setStrokeWidth(h * 0.1f);
+            paint.setColor(0xFFFFFFFF);
+            paint.setAlpha((int) (alpha * 0.45f * Math.sin(phase * Math.PI)));
+            canvas.drawLine(x + h * 0.25f, plate.top + h * 0.08f, x, plate.bottom - h * 0.08f, paint);
+        }
+    }
+
+    /** A still badge for places that take a Drawable (chat title, chat list). */
+    private static final Paint badgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    /** A small badge whose right top corner is at (right, top). */
+    public static void badge(Canvas canvas, int id, float right, float top, float height) {
+        if (valid(id)) {
+            draw(canvas, badgePaint, id, right - widthFor(id, (int) height) / 2f, top + height / 2f, height, -1);
+        }
+    }
+
+    public static class Still extends android.graphics.drawable.Drawable {
+        private final int id, height;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        public Still(int id, int height) {
+            this.id = id;
+            this.height = height;
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            VektorEmoji.draw(canvas, p, id, getBounds().exactCenterX(), getBounds().exactCenterY(), height, -1);
+        }
+
+        @Override
+        public int getIntrinsicWidth() {
+            return widthFor(id, height);
+        }
+
+        @Override
+        public int getIntrinsicHeight() {
+            return height;
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            p.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(android.graphics.ColorFilter filter) {
+        }
+
+        @Override
+        public int getOpacity() {
+            return android.graphics.PixelFormat.TRANSLUCENT;
+        }
     }
 
     private static Layer[] layers(int id) {
@@ -141,7 +241,7 @@ public class VektorEmoji extends View {
     }
 
     /** SVG path data with absolute M, L, C, Q and Z only. */
-    private static Path path(String data) {
+    static Path path(String data) {
         Path path = new Path();
         String[] t = data.replaceAll("([MLCQZ])", " $1 ").trim().split("[ ,]+");
         char cmd = 'M';
@@ -174,7 +274,7 @@ public class VektorEmoji extends View {
     }
 
     /** A bottom sheet, as shown when somebody's emoji is tapped. */
-    public static void sheet(VektorFragment f, int id) {
+    public static void sheet(org.telegram.ui.ActionBar.BaseFragment f, int id, long ownerId) {
         Context context = f.getParentActivity();
         if (context == null || !valid(id)) {
             return;
@@ -186,14 +286,14 @@ public class VektorEmoji extends View {
         GradientDrawable background = VektorFragment.round(VektorFragment.CARD, 0);
         background.setCornerRadii(new float[]{dp(24), dp(24), dp(24), dp(24), 0, 0, 0, 0});
         box.setBackground(background);
-        LinearLayout.LayoutParams big = new LinearLayout.LayoutParams(dp(130), dp(130));
+        LinearLayout.LayoutParams big = new LinearLayout.LayoutParams(widthFor(id, isWord(id) ? dp(90) : dp(130)), isWord(id) ? dp(90) : dp(130));
         big.gravity = Gravity.CENTER_HORIZONTAL;
         box.addView(new VektorEmoji(context, id), big);
         TextView title = VektorFragment.label(context, name(id), 20, VektorFragment.TEXT);
         title.setGravity(Gravity.CENTER);
         title.setPadding(0, dp(8), 0, dp(4));
         box.addView(title);
-        TextView text = VektorFragment.label(context, "Bu foydalanuvchida Vektor emojisi bor.\n" + (id < FREE ? "Bu emoji hamma uchun tekin." : "Bunday emojini Vektor Premium bilan qo'yish mumkin."), 15, VektorFragment.HINT);
+        TextView text = VektorFragment.label(context, "Bu foydalanuvchida Vektor belgisi bor.\n" + (id < FREE ? "Bu belgi hamma uchun tekin." : "Bunday belgini Vektor Premium bilan qo'yish mumkin."), 15, VektorFragment.HINT);
         text.setGravity(Gravity.CENTER);
         text.setPadding(0, 0, 0, dp(16));
         box.addView(text);
@@ -201,6 +301,15 @@ public class VektorEmoji extends View {
             dialog.dismiss();
             f.presentFragment(VektorProfileActivity.premiumPage());
         }), new LinearLayout.LayoutParams(-1, -2));
+        if (ownerId > 0 && ownerId != VektorData.myId()) {
+            TextView gift = VektorFragment.button(context, "\uD83C\uDF81 Sovg'a yuborish va sovg'alari", false, v -> {
+                dialog.dismiss();
+                f.presentFragment(VektorGifts.of(ownerId, ""));
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = dp(8);
+            box.addView(gift, lp);
+        }
         dialog.setContentView(box);
         Window w = dialog.getWindow();
         w.setBackgroundDrawable(new ColorDrawable(0));
@@ -226,7 +335,7 @@ public class VektorEmoji extends View {
         for (int i = 0; i < 18; i++) {
             VektorEmoji e = new VektorEmoji(activity, id);
             int size = dp(30 + r.nextInt(30));
-            layer.addView(e, new FrameLayout.LayoutParams(size, size));
+            layer.addView(e, new FrameLayout.LayoutParams(widthFor(id, size), size));
             e.setTranslationX(w / 2f - size / 2f);
             e.setTranslationY(h * 0.6f);
             e.animate().translationX(r.nextInt(Math.max(1, w - size))).translationY(r.nextInt(Math.max(1, h / 2)))

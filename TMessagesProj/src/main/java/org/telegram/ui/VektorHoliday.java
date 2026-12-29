@@ -11,14 +11,16 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessagesController;
 import org.telegram.tgnet.TLRPC;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
-import java.util.Date;
 import java.util.Locale;
 import java.util.Random;
 
@@ -30,43 +32,73 @@ public class VektorHoliday extends View {
     private static final int[] COLORS = {0xFFF87171, 0xFFFBBF24, 0xFF34D399, 0xFF60A5FA, 0xFFC084FC, 0xFFF472B6};
 
     private static class Holiday {
-        final int month, day, effect, picture, second;
-        final String name, greeting;
+        final String date, greeting;
+        final boolean yearly;
+        final int days, effect, picture, second;
 
-        Holiday(int month, int day, String name, String greeting, int effect, int picture, int second) {
-            this.month = month;
-            this.day = day;
-            this.name = name;
+        Holiday(String date, boolean yearly, int days, String greeting, int effect, int picture, int second) {
+            this.date = date;
+            this.yearly = yearly;
+            this.days = days;
             this.greeting = greeting;
             this.effect = effect;
             this.picture = picture;
             this.second = second;
         }
+
+        Holiday(String monthDay, String greeting, int effect, int picture, int second) {
+            this("2026-" + monthDay, true, 1, greeting, effect, picture, second);
+        }
+
+        static Holiday of(JSONObject o) {
+            return new Holiday(o.optString("date"), !"0".equals(o.optString("yearly")), Math.max(1, number(o, "days", 1)),
+                    o.optString("greeting"), number(o, "effect", CONFETTI), number(o, "picture", 1), number(o, "second", -1));
+        }
+
+        private static int number(JSONObject o, String key, int fallback) {
+            try {
+                return Integer.parseInt(o.optString(key).trim());
+            } catch (Exception e) {
+                return fallback;
+            }
+        }
+
+        boolean today() {
+            SimpleDateFormat full = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+            Calendar c = Calendar.getInstance();
+            for (int i = 0; i < days; i++) {
+                String day = full.format(c.getTime());
+                if (date.length() == 10 && (yearly ? day.substring(5).equals(date.substring(5)) : day.equals(date))) {
+                    return true;
+                }
+                c.add(Calendar.DAY_OF_MONTH, -1);
+            }
+            return false;
+        }
     }
 
+    // used while the admin's list is empty; the admin panel has the same list
     // pictures are indexes in VektorEmojiData
-    private static final Holiday[] ALL = {
-            new Holiday(12, 31, "newyear", "Yangi yil muborak!", SNOW, 47, 48),
-            new Holiday(1, 14, "defender", "Vatan himoyachilari kuni muborak!", STARS, 50, -1),
-            new Holiday(2, 9, "navoiy", "Navoiy tavalludi kuni muborak!", PETALS, 22, 4),
-            new Holiday(3, 8, "women", "8-mart muborak!", PETALS, 4, -1),
-            new Holiday(3, 21, "navruz", "Navro'z muborak!", PETALS, 4, -1),
-            new Holiday(4, 9, "temur", "Amir Temur tavalludi kuni muborak!", STARS, 5, -1),
-            new Holiday(4, 22, "earth", "Yer kuni muborak!", RISING, 51, -1),
-            new Holiday(4, 23, "book", "Kitob kuni muborak!", RISING, 22, -1),
-            new Holiday(5, 9, "memory", "Xotira va qadrlash kuni", STARS, 52, -1),
-            new Holiday(6, 1, "children", "Bolalar kuni muborak!", BALLOONS, 27, -1),
-            new Holiday(6, 30, "youth", "Yoshlar kuni muborak!", CONFETTI, 24, -1),
-            new Holiday(9, 1, "independence", "Mustaqillik kuni muborak!", FIREWORKS, 5, -1),
-            new Holiday(9, 2, "knowledge", "Bilim kuni muborak!", RISING, 53, 22),
-            new Holiday(9, 13, "coders", "Dasturchilar kuni muborak!", CODE, 42, -1),
-            new Holiday(10, 1, "teachers", "O'qituvchilar kuni muborak!", PETALS, 4, -1),
-            new Holiday(10, 21, "language", "O'zbek tili bayrami muborak!", RISING, 22, -1),
-            new Holiday(12, 8, "constitution", "Konstitutsiya kuni muborak!", CONFETTI, 22, -1),
+    private static final Holiday[] DEFAULTS = {
+            new Holiday("12-31", "Yangi yil muborak!", SNOW, 48, 49),
+            new Holiday("01-14", "Vatan himoyachilari kuni muborak!", STARS, 51, -1),
+            new Holiday("02-09", "Navoiy tavalludi kuni muborak!", PETALS, 27, 4),
+            new Holiday("03-08", "8-mart muborak!", PETALS, 4, -1),
+            new Holiday("03-21", "Navro'z muborak!", PETALS, 4, -1),
+            new Holiday("04-09", "Amir Temur tavalludi kuni muborak!", STARS, 9, -1),
+            new Holiday("04-22", "Yer kuni muborak!", RISING, 52, -1),
+            new Holiday("04-23", "Kitob kuni muborak!", RISING, 27, -1),
+            new Holiday("05-09", "Xotira va qadrlash kuni", STARS, 10, -1),
+            new Holiday("06-01", "Bolalar kuni muborak!", BALLOONS, 32, -1),
+            new Holiday("06-30", "Yoshlar kuni muborak!", CONFETTI, 29, -1),
+            new Holiday("09-01", "Mustaqillik kuni muborak!", FIREWORKS, 9, -1),
+            new Holiday("09-02", "Bilim kuni muborak!", RISING, 53, 27),
+            new Holiday("09-13", "Dasturchilar kuni muborak!", CODE, 43, -1),
+            new Holiday("10-01", "O'qituvchilar kuni muborak!", PETALS, 4, -1),
+            new Holiday("10-21", "O'zbek tili bayrami muborak!", RISING, 27, -1),
+            new Holiday("12-08", "Konstitutsiya kuni muborak!", CONFETTI, 27, -1),
     };
-    private static final Holiday RAMADAN = new Holiday(0, 0, "ramazon", "Ramazon muborak!", STARS, 26, -1);
-    private static final Holiday EID = new Holiday(0, 0, "hayit", "Hayit muborak!", FIREWORKS, 26, -1);
-    private static final Holiday BIRTHDAY = new Holiday(0, 0, "birthday", "Tug'ilgan kuningiz muborak!", BALLOONS, 54, -1);
+    private static final Holiday BIRTHDAY = new Holiday("01-01", "Tug'ilgan kuningiz muborak!", BALLOONS, 54, -1);
 
     private static boolean checked;
 
@@ -92,28 +124,31 @@ public class VektorHoliday extends View {
             return;
         }
         checked = true;
-        Holiday today = birthday(account) ? BIRTHDAY : null;
-        Calendar c = Calendar.getInstance();
-        for (int i = 0; today == null && i < ALL.length; i++) {
-            if (ALL[i].month == c.get(Calendar.MONTH) + 1 && ALL[i].day == c.get(Calendar.DAY_OF_MONTH)) {
-                today = ALL[i];
-            }
-        }
-        if (today != null) {
-            show(parent, today);
+        if (birthday(account)) {
+            show(parent, BIRTHDAY);
             return;
         }
-        // Ramadan and Eid move every year: the admin switches them on
-        VektorData.documents("config", (list, error) -> {
-            String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
-            for (JSONObject o : list) {
-                if (!"app".equals(o.optString("_id")) || day.compareTo(o.optString("until")) > 0) {
-                    continue;
+        VektorData.documents("holidays", (list, error) -> {
+            String saved = VektorData.prefs().getString("holidays", "[]");
+            if (error == null) {
+                saved = new JSONArray(list).toString();
+                VektorData.prefs().edit().putString("holidays", saved).apply();
+            }
+            ArrayList<Holiday> all = new ArrayList<>();
+            try {
+                JSONArray array = new JSONArray(saved);
+                for (int i = 0; i < array.length(); i++) {
+                    all.add(Holiday.of(array.getJSONObject(i)));
                 }
-                if (RAMADAN.name.equals(o.optString("holiday"))) {
-                    show(parent, RAMADAN);
-                } else if (EID.name.equals(o.optString("holiday"))) {
-                    show(parent, EID);
+            } catch (Exception ignore) {
+            }
+            if (all.isEmpty()) {
+                all.addAll(Arrays.asList(DEFAULTS));
+            }
+            for (Holiday h : all) {
+                if (h.today()) {
+                    show(parent, h);
+                    return;
                 }
             }
         });

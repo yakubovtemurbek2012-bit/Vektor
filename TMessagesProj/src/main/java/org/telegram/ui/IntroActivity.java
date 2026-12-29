@@ -252,7 +252,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         frameLayout2.addView(textureView, LayoutHelper.createFrame(ICON_WIDTH_DP, ICON_HEIGHT_DP, Gravity.CENTER));
         // Vektor: our logo instead of the paper plane animation
         textureView.setAlpha(0f);
-        frameLayout2.addView(new VektorEmoji(context, 0), LayoutHelper.createFrame(150, 150, Gravity.CENTER));
+        frameLayout2.addView(new VektorEmoji(context, VektorEmoji.VEKTOR), LayoutHelper.createFrame(150, 150, Gravity.CENTER));
         textureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(@NonNull SurfaceTexture surface, int width, int height) {

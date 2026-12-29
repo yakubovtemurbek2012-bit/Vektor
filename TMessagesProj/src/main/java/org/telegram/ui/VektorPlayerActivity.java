@@ -124,7 +124,8 @@ public class VektorPlayerActivity extends VektorFragment {
         repeatButton.setPadding(dp(14), dp(4), dp(14), dp(4));
         repeatButton.setOnClickListener(v -> repeat());
         controls.addView(repeatButton);
-        fullButton = label(context, "\u26F6", 20, TEXT);
+        fullButton = label(context, "", 20, TEXT);
+        VektorIcon.set(fullButton, "\u26F6", TEXT, false);
         fullButton.setPadding(dp(14), 0, dp(6), 0);
         controls.addView(fullButton);
         root.addView(controls);

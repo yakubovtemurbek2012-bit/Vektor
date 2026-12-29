@@ -249,17 +249,19 @@ public class VektorVideosActivity extends VektorFragment {
                     }
                 }
             }
+            long ownerIdFinal = ownerId;
             VektorData.look(ownerId, (look, e) -> {
-                if (look.color != 0) {
+                if (look.color != 0 || look.color2 != 0) {
                     android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
-                            android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{look.color, CARD});
+                            android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{look.color != 0 ? look.color : CARD, look.color2 != 0 ? look.color2 : CARD});
                     g.setCornerRadius(dp(18));
                     box.setBackground(g);
                 }
                 if (VektorEmoji.valid(look.emoji)) {
                     VektorEmoji emoji = new VektorEmoji(context, look.emoji);
-                    emoji.setOnClickListener(v -> VektorEmoji.sheet(this, look.emoji));
-                    box.addView(emoji, 0, new LinearLayout.LayoutParams(dp(96), dp(96)));
+                    long shown = ownerIdFinal;
+                    emoji.setOnClickListener(v -> VektorEmoji.sheet(this, look.emoji, shown));
+                    box.addView(emoji, 0, new LinearLayout.LayoutParams(VektorEmoji.widthFor(look.emoji, dp(96)), dp(96)));
                 }
             });
         });

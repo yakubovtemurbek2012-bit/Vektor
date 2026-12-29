@@ -28,7 +28,7 @@ import java.util.Locale;
 /** The Vektor profile tab and its sub-pages. */
 public class VektorProfileActivity extends VektorFragment {
 
-    public static final int MAIN = 0, PREMIUM = 1, NEWS = 2, CHANNELS = 3, LIST = 4, EMOJI = 5, FEED = 6, REPORT = 7, OFFLINE = 8;
+    public static final int MAIN = 0, PREMIUM = 1, NEWS = 2, CHANNELS = 3, LIST = 4, EMOJI = 5, FEED = 6, REPORT = 7, OFFLINE = 8, DESIGN = 9;
 
     private final int mode;
     private final String listName, listTitle;
@@ -62,7 +62,7 @@ public class VektorProfileActivity extends VektorFragment {
     @Override
     public View createView(Context context) {
         String title = mode == PREMIUM ? "Vektor Premium" : mode == NEWS ? "Yangiliklar" : mode == CHANNELS ? "Kanallarim" : mode == LIST ? listTitle
-                : mode == EMOJI ? "Vektor emojilari" : mode == FEED ? "Mening lentam" : mode == REPORT ? "Haftalik hisobot" : mode == OFFLINE ? "Oflayn to'plam" : "Profil";
+                : mode == DESIGN ? "Profil dizayni" : mode == EMOJI ? "Vektor belgilari" : mode == FEED ? "Mening lentam" : mode == REPORT ? "Haftalik hisobot" : mode == OFFLINE ? "Oflayn to'plam" : "Profil";
         page = page(context, title);
         if (mode == MAIN) {
             buildMain(context);
@@ -74,6 +74,8 @@ public class VektorProfileActivity extends VektorFragment {
             buildChannels(context);
         } else if (mode == EMOJI) {
             buildEmoji(context);
+        } else if (mode == DESIGN) {
+            buildDesign(context);
         } else if (mode == FEED) {
             buildFeed(context);
         } else if (mode == REPORT) {
@@ -89,7 +91,9 @@ public class VektorProfileActivity extends VektorFragment {
     private void buildMain(Context context) {
         TLRPC.User user = UserConfig.getInstance(currentAccount).getCurrentUser();
         FrameLayout ring = new FrameLayout(context);
-        ring.setBackground(round(VektorData.isPremium() ? 0xFFFFC53D : CARD, 48));
+        VektorData.Look mine = VektorData.myLook();
+        boolean premium = VektorData.isPremium();
+        ring.setBackground(frame(premium ? mine.frame : 0, premium));
         BackupImageView avatar = new BackupImageView(context);
         avatar.setRoundRadius(dp(42));
         if (user != null) {
@@ -98,22 +102,26 @@ public class VektorProfileActivity extends VektorFragment {
         ring.addView(avatar, new FrameLayout.LayoutParams(dp(84), dp(84), Gravity.CENTER));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(92), dp(92));
         lp.gravity = Gravity.CENTER_HORIZONTAL;
-        page.addView(ring, lp);
+        LinearLayout header = column(context);
+        header.setPadding(dp(10), dp(16), dp(10), dp(12));
+        header.setBackground(cover(premium ? mine : new VektorData.Look(), 22));
+        header.addView(ring, lp);
+        page.addView(header, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout name = new LinearLayout(context);
         name.setGravity(Gravity.CENTER);
         name.addView(label(context, user == null ? "" : user.first_name, 19, TEXT));
-        if (VektorEmoji.valid(VektorData.myEmoji()) && (VektorData.myEmoji() < VektorEmoji.FREE || VektorData.isPremium())) {
-            VektorEmoji mine = new VektorEmoji(context, VektorData.myEmoji());
-            mine.setOnClickListener(v -> open(EMOJI));
-            LinearLayout.LayoutParams mineParams = new LinearLayout.LayoutParams(dp(34), dp(34));
-            mineParams.leftMargin = dp(6);
-            name.addView(mine, mineParams);
+        if (VektorEmoji.valid(mine.emoji) && (mine.emoji < VektorEmoji.FREE || premium)) {
+            VektorEmoji badge = new VektorEmoji(context, mine.emoji);
+            badge.setOnClickListener(v -> open(EMOJI));
+            LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(VektorEmoji.widthFor(mine.emoji, dp(34)), dp(34));
+            badgeParams.leftMargin = dp(6);
+            name.addView(badge, badgeParams);
         }
-        page.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        header.addView(name, new LinearLayout.LayoutParams(-1, -2));
         TextView id = label(context, "ID: " + VektorData.myId() + "  (nusxalash)", 13, HINT);
         id.setGravity(Gravity.CENTER);
         id.setOnClickListener(v -> copyId());
-        page.addView(id);
+        header.addView(id);
 
         row(context, page, "\u2795 Video joylash", v -> presentFragment(new VektorUploadActivity()));
         row(context, page, "\uD83D\uDCE2 Kanallarim, kanal ulash va statistika", v -> open(CHANNELS));
@@ -132,8 +140,9 @@ public class VektorProfileActivity extends VektorFragment {
         row(context, page, "\u2B50 Telegram Premium", v -> presentFragment(new PremiumPreviewFragment("settings")));
         row(context, page, "\uD83D\uDCF0 Yangiliklar va tabriklar", v -> open(NEWS));
         row(context, page, "\uD83C\uDFA8 Rang tanlash", v -> pickColor());
-        row(context, page, "\uD83D\uDE0E Profil emojisi (50 ta)", v -> open(EMOJI));
-        row(context, page, "\uD83D\uDDBC Kanal muqovasi rangi (Premium)", v -> pickCover());
+        row(context, page, "\uD83D\uDE0E Vektor belgisi (100 ta)", v -> open(EMOJI));
+        row(context, page, "\uD83D\uDDBC Profil dizayni (Premium)", v -> open(DESIGN));
+        row(context, page, "\uD83E\uDE99 Tanga va sovg'alar", v -> presentFragment(VektorGifts.of(VektorData.myId(), "")));
         row(context, page, "\uD83C\uDFAF Mening lentam (Premium)", v -> open(FEED));
         row(context, page, "\uD83D\uDCCA Haftalik hisobot (Premium)", v -> open(REPORT));
         row(context, page, "\uD83D\uDCE5 Oflayn to'plam", v -> open(OFFLINE));
@@ -158,7 +167,7 @@ public class VektorProfileActivity extends VektorFragment {
 
     private void toggle(Context context, String key, boolean byDefault, String name) {
         TextView t = row(context, page, "", null);
-        Runnable update = () -> t.setText(name + ": " + (VektorData.prefs().getBoolean(key, byDefault) ? "yoqilgan" : "o'chiq"));
+        Runnable update = () -> VektorIcon.set(t, name + ": " + (VektorData.prefs().getBoolean(key, byDefault) ? "yoqilgan" : "o'chiq"), accent(), false);
         update.run();
         t.setOnClickListener(v -> {
             VektorData.prefs().edit().putBoolean(key, !VektorData.prefs().getBoolean(key, byDefault)).apply();
@@ -174,45 +183,184 @@ public class VektorProfileActivity extends VektorFragment {
         toast("ID nusxalandi");
     }
 
+    private static final int[] COLORS = {0xFFA855F7, 0xFF3B82F6, 0xFF16A34A, 0xFFDC2626, 0xFFEA580C, 0xFF06B6D4, 0xFF6366F1, 0xFF84CC16,
+            0xFFEC4899, 0xFFB8860B, 0xFF0D9488, 0xFF7C3AED, 0xFF1D4ED8, 0xFF065F46, 0xFF9F1239, 0xFFC2410C, 0xFF475569, 0xFF92400E, 0xFFDB2777, 0xFF0F766E};
+    private static final String[] COLOR_NAMES = {"Binafsha", "Ko'k", "Yashil", "Qizil", "To'q sariq", "Moviy", "Indigo", "Och yashil",
+            "Pushti", "Oltin", "Feruza", "To'q binafsha", "To'q ko'k", "Zumrad", "Anor rang", "G'isht rang", "Kulrang", "Jigarrang", "Malina", "Dengiz rang"};
+    private static final int FREE_COLORS = 8;
+
+    private static android.graphics.drawable.GradientDrawable cover(VektorData.Look look, int radius) {
+        int a = look.color != 0 ? look.color : CARD;
+        int b = look.color2 != 0 ? look.color2 : CARD;
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{a, b});
+        g.setCornerRadius(dp(radius));
+        return g;
+    }
+
+    /** The ring around the avatar. */
+    private static android.graphics.drawable.GradientDrawable frame(int style, boolean premium) {
+        int[][] styles = {{premium ? 0xFFFFC53D : CARD, premium ? 0xFFFFC53D : CARD}, {0xFFFFF3C4, 0xFF8C6415}, {0xFFFFFFFF, 0xFF5B6472},
+                {0xFF22D3EE, 0xFFA855F7}, {0xFFFDE047, 0xFFDC2626}, {0xFF4ADE80, 0xFF1D4ED8}};
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR, styles[Math.max(0, Math.min(style, styles.length - 1))]);
+        g.setCornerRadius(dp(48));
+        return g;
+    }
+
+    private void buildDesign(Context context) {
+        page.addView(label(context, "Profilingiz va kanal sahifangiz bezagi. Boshqalarga ham ko'rinadi.", 14, HINT));
+        row(context, page, "\uD83C\uDFA8 Fonning birinchi rangi", v -> design(0));
+        row(context, page, "\uD83C\uDFA8 Fonning ikkinchi rangi (gradient)", v -> design(1));
+        row(context, page, "\uD83D\uDC64 Avatar ramkasi", v -> design(2));
+        row(context, page, "\u21BB Oddiy holatga qaytarish", v -> design(3));
+    }
+
+    private void design(int part) {
+        if (!VektorData.isPremium()) {
+            toast("Profil dizayni Vektor Premium'da");
+            return;
+        }
+        VektorData.Look look = VektorData.myLook();
+        VektorData.Callback<Boolean> saved = (ok, error) -> toast(ok ? "Saqlandi" : "Telefonda saqlandi, serverga yuborilmadi: " + error);
+        if (part == 3) {
+            look.color = look.color2 = look.frame = 0;
+            VektorData.saveLook(look, saved);
+        } else if (part == 2) {
+            choose("Avatar ramkasi", new CharSequence[]{"Oddiy", "Oltin", "Kumush", "Neon", "Olov", "Shimol yog'dusi"}, i -> {
+                look.frame = i;
+                VektorData.saveLook(look, saved);
+            });
+        } else {
+            pickAny(part == 0 ? "Birinchi rang" : "Ikkinchi rang", color -> {
+                if (part == 0) {
+                    look.color = color;
+                } else {
+                    look.color2 = color;
+                }
+                VektorData.saveLook(look, saved);
+            });
+        }
+    }
+
+    private interface ColorChoice {
+        void pick(int color);
+    }
+
+    /** The ready colors, and any other color for Premium. */
+    private void pickAny(String title, ColorChoice done) {
+        CharSequence[] names = new CharSequence[COLOR_NAMES.length + 1];
+        for (int i = 0; i < COLOR_NAMES.length; i++) {
+            android.text.SpannableString s = new android.text.SpannableString("\u25CF  " + COLOR_NAMES[i] + (i >= FREE_COLORS && !VektorData.isPremium() ? "  (Premium)" : ""));
+            s.setSpan(new android.text.style.ForegroundColorSpan(COLORS[i]), 0, 1, 0);
+            names[i] = s;
+        }
+        names[COLOR_NAMES.length] = "O'zim tanlayman (Premium)";
+        choose(title, names, i -> {
+            if (i >= FREE_COLORS && !VektorData.isPremium()) {
+                toast("Bu rang Vektor Premium'da");
+            } else if (i < COLOR_NAMES.length) {
+                done.pick(COLORS[i]);
+            } else {
+                mixColor(title, done);
+            }
+        });
+    }
+
+    private void mixColor(String title, ColorChoice done) {
+        Context context = getParentActivity();
+        if (context == null) {
+            return;
+        }
+        LinearLayout box = column(context);
+        box.setPadding(dp(20), dp(12), dp(20), dp(4));
+        View sample = new View(context);
+        box.addView(sample, new LinearLayout.LayoutParams(-1, dp(56)));
+        int[] rgb = {168, 85, 247};
+        Runnable paint = () -> sample.setBackground(round(0xFF000000 | rgb[0] << 16 | rgb[1] << 8 | rgb[2], 12));
+        paint.run();
+        int[] tints = {0xFFEF4444, 0xFF22C55E, 0xFF3B82F6};
+        for (int k = 0; k < 3; k++) {
+            int channel = k;
+            android.widget.SeekBar bar = new android.widget.SeekBar(context);
+            bar.setMax(255);
+            bar.setProgress(rgb[k]);
+            bar.setProgressTintList(android.content.res.ColorStateList.valueOf(tints[k]));
+            bar.setThumbTintList(android.content.res.ColorStateList.valueOf(tints[k]));
+            bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(android.widget.SeekBar seekBar, int progress, boolean fromUser) {
+                    rgb[channel] = progress;
+                    paint.run();
+                }
+
+                @Override
+                public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
+                }
+
+                @Override
+                public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+                }
+            });
+            box.addView(bar, new LinearLayout.LayoutParams(-1, dp(44)));
+        }
+        showDialog(new android.app.AlertDialog.Builder(context, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle(title)
+                .setView(box)
+                .setPositiveButton("Tanlash", (d, w) -> done.pick(0xFF000000 | rgb[0] << 16 | rgb[1] << 8 | rgb[2]))
+                .setNegativeButton("Bekor", null)
+                .create());
+    }
+
     private void buildEmoji(Context context) {
-        page.addView(label(context, "Birinchi " + VektorEmoji.FREE + " tasi tekin, qolganlari Vektor Premium'da. Emoji kanalingiz nomi va izohlaringiz yonida chiqadi.", 14, HINT));
+        page.addView(label(context, "Birinchi " + VektorEmoji.FREE + " tasi tekin, qolganlari Vektor Premium'da. Belgi ismingiz va kanalingiz yonida hamma Vektor foydalanuvchilariga ko'rinadi.", 14, HINT));
+        row(context, page, "\u2716 Belgisiz qolish", v -> chooseBadge(-1));
+        section(context, "Belgilar");
+        grid(context, 0, VektorEmojiData.PICTURES, 4);
+        section(context, "Yozuvli belgilar");
+        grid(context, VektorEmojiData.PICTURES, VektorEmojiData.COUNT, 2);
+    }
+
+    private void section(Context context, String name) {
+        TextView t = label(context, name, 17, TEXT);
+        t.setPadding(0, dp(16), 0, 0);
+        page.addView(t);
+    }
+
+    private void grid(Context context, int from, int to, int columns) {
         LinearLayout line = null;
-        for (int i = 0; i < VektorEmojiData.COUNT; i++) {
-            if (i % 4 == 0) {
+        boolean premium = VektorData.isPremium();
+        for (int i = from; i < to; i++) {
+            if ((i - from) % columns == 0) {
                 line = new LinearLayout(context);
                 page.addView(line, new LinearLayout.LayoutParams(-1, -2));
             }
             int id = i;
             FrameLayout cell = new FrameLayout(context);
             cell.setBackground(round(id == VektorData.myEmoji() ? soft() : CARD, 16));
-            cell.addView(new VektorEmoji(context, id), new FrameLayout.LayoutParams(dp(58), dp(58), Gravity.CENTER));
-            if (id >= VektorEmoji.FREE && !VektorData.isPremium()) {
-                cell.addView(label(context, "\uD83D\uDD12", 13, TEXT), new FrameLayout.LayoutParams(-2, -2, Gravity.RIGHT | Gravity.BOTTOM));
+            int height = VektorEmoji.isWord(id) ? dp(46) : dp(60);
+            cell.addView(new VektorEmoji(context, id), new FrameLayout.LayoutParams(VektorEmoji.widthFor(id, height), height, Gravity.CENTER));
+            if (id >= VektorEmoji.FREE && !premium) {
+                TextView lock = label(context, "", 10, HINT);
+                VektorIcon.set(lock, "\uD83D\uDD12", HINT, false);
+                cell.addView(lock, new FrameLayout.LayoutParams(-2, -2, Gravity.RIGHT | Gravity.BOTTOM));
             }
-            cell.setOnClickListener(v -> choose(VektorEmoji.name(id), new CharSequence[]{"Tanlash", "Emojisiz qolish"}, choice -> {
-                if (choice == 0 && id >= VektorEmoji.FREE && !VektorData.isPremium()) {
-                    toast("Bu emoji Vektor Premium'da");
-                    return;
-                }
-                VektorData.saveLook(choice == 0 ? id : -1, VektorData.myCover(), (ok, error) ->
-                        toast(ok ? "Saqlandi" : "Telefonda saqlandi, serverga yuborilmadi: " + error));
-                finishFragment();
-            }));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(78), 1);
+            cell.setOnClickListener(v -> chooseBadge(id));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(columns == 4 ? 80 : 62), 1);
             lp.setMargins(dp(4), dp(8), dp(4), 0);
             line.addView(cell, lp);
         }
     }
 
-    private void pickCover() {
-        if (!VektorData.isPremium()) {
-            toast("Kanal muqovasi Vektor Premium'da");
+    private void chooseBadge(int id) {
+        if (id >= VektorEmoji.FREE && !VektorData.isPremium()) {
+            toast(VektorEmoji.name(id) + " \u2014 Vektor Premium'da");
             return;
         }
-        String[] names = {"Oddiy", "Binafsha", "Ko'k", "Yashil", "Qizil", "To'q sariq", "Pushti", "Oltin", "Feruza"};
-        int[] colors = {0, 0xFF7E22CE, 0xFF1D4ED8, 0xFF15803D, 0xFFBE123C, 0xFFEA580C, 0xFFDB2777, 0xFFB8860B, 0xFF0D9488};
-        choose("Kanal sahifangiz muqovasi", names, i -> VektorData.saveLook(VektorData.myEmoji(), colors[i], (ok, error) ->
-                toast(ok ? "Saqlandi" : "Serverga yuborilmadi: " + error)));
+        VektorData.Look look = VektorData.myLook();
+        look.emoji = id;
+        VektorData.saveLook(look, (ok, error) -> toast(ok ? "Saqlandi" : "Telefonda saqlandi, serverga yuborilmadi: " + error));
+        finishFragment();
     }
 
     private void buildFeed(Context context) {
@@ -281,14 +429,8 @@ public class VektorProfileActivity extends VektorFragment {
     }
 
     private void pickColor() {
-        String[] names = {"Binafsha", "Ko'k", "Yashil", "Qizil", "To'q sariq", "Pushti \uD83D\uDC8E", "Oltin \uD83D\uDC8E", "Feruza \uD83D\uDC8E"};
-        int[] colors = {0xFFA855F7, 0xFF3B82F6, 0xFF16A34A, 0xFFDC2626, 0xFFEA580C, 0xFFEC4899, 0xFFB8860B, 0xFF0D9488};
-        choose("Vektor sahifalari rangi", names, i -> {
-            if (i >= 5 && !VektorData.isPremium()) {
-                toast("Bu rang Vektor Premium'da");
-                return;
-            }
-            VektorData.prefs().edit().putInt("accent", colors[i]).apply();
+        pickAny("Ilova rangi", color -> {
+            VektorData.prefs().edit().putInt("accent", color).apply();
             if (VektorFragment.accentChanged != null) {
                 VektorFragment.accentChanged.run();
             }
@@ -309,7 +451,7 @@ public class VektorProfileActivity extends VektorFragment {
         update.run();
         VektorData.refreshPremium(update);
         TextView info = label(context, "\nKanal egalariga:\n\u2022 videolar ko'proq tavsiya qilinadi\n\u2022 videoni qadash\n\u2022 rejalashtirib joylash\n\u2022 o'z muqovasi\n\n"
-                + "\u2022 kanal sahifasi muqovasi\n\u2022 ko'rishlar grafigi\n\nHammaga:\n\u2022 45 ta qo'shimcha emoji\n\u2022 o'z emojingiz bilan like yomg'iri va ochilish ekrani\n\u2022 videoga xatcho'p va izoh\n\u2022 A-B takrorlash\n\u2022 oflayn to'plam\n\u2022 mening lentam\n\u2022 haftalik hisobot\n\u2022 fonda ovoz\n\u2022 maxsus ranglar va profil ramkasi\n\u2022 uyqu taymeri\n", 15, HINT);
+                + "\u2022 profil va kanal sahifasi dizayni\n\u2022 ko'rishlar grafigi\n\nHammaga:\n\u2022 95 ta qo'shimcha belgi (Vektor belgisi ham)\n\u2022 o'z belgingiz bilan like yomg'iri va ochilish ekrani\n\u2022 videoga xatcho'p va izoh\n\u2022 A-B takrorlash\n\u2022 oflayn to'plam\n\u2022 mening lentam\n\u2022 haftalik hisobot\n\u2022 fonda ovoz\n\u2022 maxsus ranglar va profil ramkasi\n\u2022 uyqu taymeri\n", 15, HINT);
         page.addView(info);
         row(context, page, "Premium olish (ID nusxalanadi va yozishma ochiladi)", v -> {
             copyId();

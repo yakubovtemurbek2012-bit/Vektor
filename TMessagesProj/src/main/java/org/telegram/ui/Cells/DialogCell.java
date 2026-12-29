@@ -4842,6 +4842,14 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 storyParams.forceState = s;
             }
 
+            // Vektor badge on the avatar
+            if (user != null && !user.self && !user.bot) {
+                int badge = org.telegram.ui.VektorData.peek(user.id, this::postInvalidate);
+                if (badge >= 0) {
+                    org.telegram.ui.VektorEmoji.badge(canvas, badge, storyParams.originalAvatarRect.right, storyParams.originalAvatarRect.top, dp(20));
+                }
+            }
+
             if (!insideCommunityList && (chat != null && chat.linked_community_id != 0 || user != null && user.linked_community_id != 0) && !drawCommunityAvatar && isDialogCell && !isDialogFolder()) {
                 final float ccx = storyParams.originalAvatarRect.centerX() + dp(20.33f);
                 final float ccy = storyParams.originalAvatarRect.centerY() + dp(19);

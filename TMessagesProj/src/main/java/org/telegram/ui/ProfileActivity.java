@@ -12490,6 +12490,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     nameTextView.setRightDrawable(null);
                     nameTextViewRightDrawableContentDescription = null;
                 }
+                final int vektor = user.bot ? -1 : VektorData.peek(user.id, () -> updateProfileData(false));
+                final boolean vektorRight = vektor >= 0 && !rightIconIsStatus && !rightIconIsPremium;
+                if (vektorRight) {
+                    nameTextView.setRightDrawable(new VektorEmoji.Still(vektor, AndroidUtilities.dp(22)));
+                    nameTextView.setRightDrawableOnClick(v -> VektorEmoji.sheet(this, vektor, user.id));
+                } else if (vektor >= 0 && leftIcon == null) {
+                    leftIcon = new VektorEmoji.Still(vektor, AndroidUtilities.dp(22));
+                }
                 if (leftIcon == null && currentEncryptedChat == null && user.bot_verification_icon != 0) {
                     nameTextView.setLeftDrawableOutside(true);
                     leftIcon = getBotVerificationDrawable(user.bot_verification_icon, false);

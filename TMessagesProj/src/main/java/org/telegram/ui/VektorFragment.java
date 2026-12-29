@@ -109,7 +109,8 @@ public abstract class VektorFragment extends BaseFragment implements MainTabsAct
     }
 
     public static TextView button(Context context, String text, boolean filled, View.OnClickListener click) {
-        TextView t = label(context, text, 15, TEXT);
+        TextView t = label(context, "", 15, TEXT);
+        VektorIcon.set(t, text, filled ? TEXT : accent(), false);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(14), dp(11), dp(14), dp(11));
         GradientDrawable background = round(filled ? accent() : CARD, 12);
@@ -168,8 +169,8 @@ public abstract class VektorFragment extends BaseFragment implements MainTabsAct
                 return;
             }
             VektorEmoji e = new VektorEmoji(context, look.emoji);
-            e.setOnClickListener(v -> VektorEmoji.sheet(this, look.emoji));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(size), dp(size));
+            e.setOnClickListener(v -> VektorEmoji.sheet(this, look.emoji, ownerId));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(VektorEmoji.widthFor(look.emoji, dp(size)), dp(size));
             lp.leftMargin = dp(4);
             row.addView(e, lp);
         });
