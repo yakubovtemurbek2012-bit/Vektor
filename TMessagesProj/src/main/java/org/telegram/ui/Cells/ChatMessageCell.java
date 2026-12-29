@@ -17536,6 +17536,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (currentMessageObject == null) {
             return;
         }
+        if (org.telegram.ui.VektorText.animated(currentMessageObject.messageText) || org.telegram.ui.VektorText.animated(currentMessageObject.caption)) {
+            postInvalidateDelayed(50);
+        }
         if (!wasLayout) {
             onLayout(false, getLeft(), getTop(), getRight(), getBottom());
         }

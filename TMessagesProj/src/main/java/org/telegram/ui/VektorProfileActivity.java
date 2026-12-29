@@ -216,7 +216,20 @@ public class VektorProfileActivity extends VektorFragment {
         row(context, page, "\u21BB Oddiy holatga qaytarish", v -> design(3));
     }
 
+    /** With a server the account is confirmed once before anything is saved. */
+    private void secured(Runnable then) {
+        if (VektorServer.configured()) {
+            VektorServer.login(this, then);
+        } else {
+            then.run();
+        }
+    }
+
     private void design(int part) {
+        secured(() -> designNow(part));
+    }
+
+    private void designNow(int part) {
         if (!VektorData.isPremium()) {
             toast("Profil dizayni Vektor Premium'da");
             return;
@@ -353,6 +366,10 @@ public class VektorProfileActivity extends VektorFragment {
     }
 
     private void chooseBadge(int id) {
+        secured(() -> chooseBadgeNow(id));
+    }
+
+    private void chooseBadgeNow(int id) {
         if (id >= VektorEmoji.FREE && !VektorData.isPremium()) {
             toast(VektorEmoji.name(id) + " \u2014 Vektor Premium'da");
             return;

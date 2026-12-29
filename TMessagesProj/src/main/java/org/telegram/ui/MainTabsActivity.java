@@ -327,6 +327,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     @Override
     public void onResume() {
         super.onResume();
+        VektorInbox.check(getParentActivity());
         blur3_updateColors();
         applyVektorAccent();
         checkContactsTabBadge();

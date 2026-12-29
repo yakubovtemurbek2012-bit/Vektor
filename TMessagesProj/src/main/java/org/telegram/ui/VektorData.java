@@ -627,6 +627,17 @@ public class VektorData {
         directory.put(id, look);
         peeked.remove(id);
         premiumCache.put(id, isPremium());
+        if (VektorServer.configured()) {
+            try {
+                boolean premium = isPremium();
+                VektorServer.send("/profile", new JSONObject().put("emoji", premium || look.emoji < VektorEmoji.FREE ? look.emoji : -1)
+                        .put("color", look.color).put("color2", premium ? look.color2 : 0).put("frame", premium ? look.frame : 0),
+                        error -> cb.done(error == null, error));
+            } catch (Exception e) {
+                cb.done(false, e.getMessage());
+            }
+            return;
+        }
         io.execute(() -> {
             try {
                 JSONObject f = new JSONObject().put("emoji", str(String.valueOf(look.emoji))).put("color", str(String.valueOf(look.color)))

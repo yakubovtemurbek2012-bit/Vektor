@@ -684,6 +684,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private boolean drawVerified;
     private boolean drawBotVerified;
     private boolean drawPremium;
+    private int vektorBadge = -1;
     private final View emojiStatusView;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable emojiStatus;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable botVerification;
@@ -2446,6 +2447,20 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 nameLeft += namePaddingEnd;
             }
         }
+        vektorBadge = -1;
+        if (user != null && !user.self && !user.bot) {
+            vektorBadge = org.telegram.ui.VektorData.peek(user.id, () -> {
+                buildLayout();
+                invalidate();
+            });
+        }
+        if (vektorBadge >= 0) {
+            int w = org.telegram.ui.VektorEmoji.widthFor(vektorBadge, dp(18)) + dp(4);
+            nameWidth -= w;
+            if (LocaleController.isRTL) {
+                nameLeft += w;
+            }
+        }
         try {
             int ellipsizeWidth = nameWidth - dp(12);
             if (ellipsizeWidth < 0) {
@@ -2996,6 +3011,12 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         nameMutedIconLeft = nameMuteLeft + Theme.dialogs_spamDrawable.getIntrinsicWidth() + dp(6);
                     }
                 }
+            }
+            // the mute, verified and status icons move past the Vektor badge
+            if (vektorBadge >= 0) {
+                int w = org.telegram.ui.VektorEmoji.widthFor(vektorBadge, dp(18)) + dp(4);
+                nameMuteLeft += w;
+                nameMutedIconLeft += w;
             }
             if (messageLayout != null) {
                 int lineCount = messageLayout.getLineCount();
@@ -4209,6 +4230,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 canvas.save();
                 canvas.translate(nameLeft + nameLayoutTranslateX, nameTop);
                 nameLayout.draw(canvas);
+                if (vektorBadge >= 0 && nameLayout.getLineCount() > 0) {
+                    float x = LocaleController.isRTL ? nameLayout.getLineLeft(0) - dp(4) : nameLayout.getLineRight(0) + dp(4) + org.telegram.ui.VektorEmoji.widthFor(vektorBadge, dp(18));
+                    org.telegram.ui.VektorEmoji.badge(canvas, vektorBadge, x, (nameLayout.getHeight() - dp(18)) / 2f, dp(18));
+                }
                 AnimatedEmojiSpan.drawAnimatedEmojis(canvas, nameLayout, animatedEmojiStackName, -.075f, null, 0, 0, 0, 1f, getAdaptiveEmojiColorFilter(0, nameLayout.getPaint().getColor()));
                 canvas.restore();
                 if (nameLayoutEllipsizeByGradient && !nameLayoutFits) {
@@ -4840,14 +4865,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     checkTtl();
                 }
                 storyParams.forceState = s;
-            }
-
-            // Vektor badge on the avatar
-            if (user != null && !user.self && !user.bot) {
-                int badge = org.telegram.ui.VektorData.peek(user.id, this::postInvalidate);
-                if (badge >= 0) {
-                    org.telegram.ui.VektorEmoji.badge(canvas, badge, storyParams.originalAvatarRect.right, storyParams.originalAvatarRect.top, dp(20));
-                }
             }
 
             if (!insideCommunityList && (chat != null && chat.linked_community_id != 0 || user != null && user.linked_community_id != 0) && !drawCommunityAvatar && isDialogCell && !isDialogFolder()) {
