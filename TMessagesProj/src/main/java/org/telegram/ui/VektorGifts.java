@@ -174,7 +174,7 @@ class VektorGifts {
     /** The shop: pick a gift, then send it to this user. */
     static void sheet(VektorFragment f, long to, String name) {
         Context context = f.getParentActivity();
-        if (context == null) {
+        if (context == null || to <= 0 || to == VektorData.myId()) {
             return;
         }
         VektorServer.refresh(null);
@@ -288,7 +288,7 @@ class VektorGifts {
         dialog[0] = bottom(context, box);
     }
 
-    private static void topUp(VektorFragment f) {
+    static void topUp(VektorFragment f) {
         f.choose("Tanga", new CharSequence[]{"Tanga olish (ID nusxalanadi)", "Maxfiy kodni kiritish (serversiz)"}, i -> {
             if (i == 0) {
                 AndroidUtilities.addToClipboard(String.valueOf(VektorData.myId()));

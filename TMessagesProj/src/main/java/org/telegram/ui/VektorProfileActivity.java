@@ -208,7 +208,7 @@ public class VektorProfileActivity extends VektorFragment implements Notificatio
         if (mine()) {
             balance = label(context, "...", 18, TEXT);
             balance.setTypeface(AndroidUtilities.bold());
-            cards.addView(card(context, "coin", balance, label(context, "Tanga", 13, HINT), v -> VektorGifts.sheet(this, 0, "")), cardParams(false));
+            cards.addView(card(context, "coin", balance, label(context, "Tanga", 13, HINT), v -> VektorGifts.topUp(this)), cardParams(false));
             VektorData.document("wallets/" + id, (doc, error) -> balance.setText(error != null ? "-" : doc.optString("coins", "0")));
         }
         TextView giftsTitle = label(context, "Sovg'alar", 16, TEXT);
