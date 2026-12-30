@@ -1726,6 +1726,7 @@ public class ChatActivity extends BaseFragment implements
     private final static int delete_business_link = 68;
 
     private final static int share = 69;
+    private final static int vektor_emoji = 9069;
     private final static int open_direct = 70;
     private final static int remove_fee = 71;
     private final static int charge_fee = 72;
@@ -3876,6 +3877,8 @@ public class ChatActivity extends BaseFragment implements
                     createDeleteMessagesAlert(null, null);
                 } else if (id == forward) {
                     openForward(true);
+                } else if (id == vektor_emoji) {
+                    VektorText.pick(ChatActivity.this);
                 } else if (id == share) {
                     share();
                 } else if (id == open_direct) {
