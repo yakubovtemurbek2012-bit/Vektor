@@ -93,7 +93,7 @@ public class VektorGiftView extends View {
             paint.setAlpha(255);
             canvas.save();
             canvas.rotate((float) Math.sin(t * 1.7f + gift) * 5, cx, cy + bob);
-            VektorEmoji.draw(canvas, paint, VektorGifts.ART[gift], cx, cy + bob, size * pop, SystemClock.uptimeMillis() + gift * 400L);
+            VektorArt.draw(canvas, paint, "g/" + gift, cx, cy + bob, size * pop);
             canvas.restore();
             // sparkles
             paint.setStyle(Paint.Style.FILL);

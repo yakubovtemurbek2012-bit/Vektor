@@ -1727,6 +1727,7 @@ public class ChatActivity extends BaseFragment implements
 
     private final static int share = 69;
     private final static int vektor_emoji = 9069;
+    private final static int vektor_profile = 9070;
     private final static int open_direct = 70;
     private final static int remove_fee = 71;
     private final static int charge_fee = 72;
@@ -3879,6 +3880,8 @@ public class ChatActivity extends BaseFragment implements
                     openForward(true);
                 } else if (id == vektor_emoji) {
                     VektorText.pick(ChatActivity.this);
+                } else if (id == vektor_profile) {
+                    presentFragment(VektorProfileActivity.of(currentUser.id, 2));
                 } else if (id == share) {
                     share();
                 } else if (id == open_direct) {
@@ -4496,6 +4499,9 @@ public class ChatActivity extends BaseFragment implements
                 headerItem.lazilyAddSubItem(search, R.drawable.msg_search, LocaleController.getString(R.string.Search));
             }
             headerItem.lazilyAddSubItem(vektor_emoji, R.drawable.msg_emoji_smiles, "Vektor emoji");
+            if (currentUser != null && !currentUser.bot && !currentUser.self) {
+                headerItem.lazilyAddSubItem(vektor_profile, R.drawable.msg_openprofile, "Vektor profili va sovg'alar");
+            }
             if (ChatObject.isBoostSupported(currentChat) && (getUserConfig().isPremium() || ChatObject.isBoosted(chatInfo) || ChatObject.hasAdminRights(currentChat))) {
                 RLottieDrawable drawable = new RLottieDrawable(R.raw.boosts, dp(24), dp(24));
                 headerItem.lazilyAddSubItem(boost_group, drawable, LocaleController.getString(ChatObject.isChannelAndNotMegaGroup(currentChat) ? R.string.BoostingBoostChannelMenu : R.string.BoostingBoostGroupMenu));

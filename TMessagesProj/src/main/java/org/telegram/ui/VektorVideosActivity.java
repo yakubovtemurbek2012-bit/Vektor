@@ -181,8 +181,17 @@ public class VektorVideosActivity extends VektorFragment {
         }
     }
 
+    private String chosen = "Hammasi";
+
     private void chip(Context context, String text, Runnable action) {
-        TextView t = button(context, text, false, v -> action.run());
+        boolean reload = text.startsWith("\u21BB") || text.endsWith("kanallar");
+        TextView t = button(context, text, text.equals(chosen), v -> {
+            if (!reload) {
+                chosen = text;
+                renderChips(context);
+            }
+            action.run();
+        });
         t.setTextSize(13);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.rightMargin = dp(8);
@@ -284,7 +293,7 @@ public class VektorVideosActivity extends VektorFragment {
 
     private View card(Context context, VektorData.Item item) {
         LinearLayout card = column(context);
-        android.graphics.drawable.GradientDrawable background = round(CARD, 14);
+        android.graphics.drawable.GradientDrawable background = round(CARD, 20);
         background.setStroke(dp(1), soft());
         card.setBackground(background);
         card.setPadding(dp(8), dp(8), dp(8), dp(10));
@@ -296,7 +305,19 @@ public class VektorVideosActivity extends VektorFragment {
             image.setImage(ImageLocation.getForDocument(size, item.doc), "400_225", (Drawable) null, item.msg);
         }
         int width = AndroidUtilities.displaySize.x - dp(44);
-        card.addView(image, new LinearLayout.LayoutParams(-1, width * 9 / 16));
+        android.widget.FrameLayout preview = new android.widget.FrameLayout(context);
+        preview.addView(image, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        TextView length = label(context, VektorPlayerActivity.time(item.duration() * 1000L), 12, TEXT);
+        length.setBackground(round(0xCC000000, 8));
+        length.setPadding(dp(7), dp(2), dp(7), dp(2));
+        android.widget.FrameLayout.LayoutParams lengthParams = new android.widget.FrameLayout.LayoutParams(-2, -2, android.view.Gravity.RIGHT | android.view.Gravity.BOTTOM);
+        lengthParams.setMargins(0, 0, dp(8), dp(8));
+        preview.addView(length, lengthParams);
+        TextView play = label(context, "\u25B6", 18, TEXT);
+        play.setGravity(android.view.Gravity.CENTER);
+        play.setBackground(round(0x88000000, 26));
+        preview.addView(play, new android.widget.FrameLayout.LayoutParams(dp(52), dp(52), android.view.Gravity.CENTER));
+        card.addView(preview, new LinearLayout.LayoutParams(-1, width * 9 / 16));
 
         TextView title = label(context, (item.premium ? "\u2B50 " : "") + item.title(), 16, TEXT);
         title.setMaxLines(2);
@@ -307,8 +328,7 @@ public class VektorVideosActivity extends VektorFragment {
         LinearLayout name = nameRow(context, item.chat.title, 13, TEXT, item.ownerId);
         name.setPadding(dp(4), 0, 0, 0);
         card.addView(name);
-        TextView sub = label(context, VektorPlayerActivity.time(item.duration() * 1000L)
-                + " \u00B7 " + item.msg.messageOwner.views + " ko'rish \u00B7 " + date, 13, HINT);
+        TextView sub = label(context, item.msg.messageOwner.views + " ko'rish \u00B7 " + date, 13, HINT);
         sub.setPadding(dp(4), 0, 0, 0);
         card.addView(sub);
 

@@ -3,6 +3,21 @@ package org.telegram.ui;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
+import org.telegram.ui.Stories.recorder.StoryRecorder;
+import org.telegram.ui.Stories.StoriesController;
+import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.messenger.UserObject;
+import org.telegram.messenger.R;
+import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.MediaController;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.ImageLocation;
+import org.telegram.messenger.FileLoader;
+import org.telegram.messenger.ContactsController;
+import android.widget.ImageView;
+import android.view.ViewOutlineProvider;
+import android.graphics.Outline;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -26,19 +41,95 @@ import java.util.Date;
 import java.util.Locale;
 
 /** The Vektor profile tab and its sub-pages. */
-public class VektorProfileActivity extends VektorFragment {
+public class VektorProfileActivity extends VektorFragment implements NotificationCenter.NotificationCenterDelegate {
 
-    public static final int MAIN = 0, PREMIUM = 1, NEWS = 2, CHANNELS = 3, LIST = 4, EMOJI = 5, FEED = 6, REPORT = 7, OFFLINE = 8, DESIGN = 9;
+    public static final int MAIN = 0, PREMIUM = 1, NEWS = 2, CHANNELS = 3, LIST = 4, EMOJI = 5, FEED = 6, REPORT = 7, OFFLINE = 8, DESIGN = 9, MENU = 10;
 
     private final int mode;
     private final String listName, listTitle;
     private LinearLayout page;
+
+    // the profile screen: whose it is, which tab is open and what it has loaded
+    private long userId;
+    private int tab;
+    private LinearLayout content, tabs;
+    private TextView bio, giftCount, balance;
+    private ArrayList<VektorGifts.Received> gifts;
+    private String giftsError;
+    private StoriesController.StoriesList stories;
+    private MessagesController.SavedMusicList music;
+    private String shownLook = "";
 
     public VektorProfileActivity() {
         mode = MAIN;
         listName = null;
         listTitle = null;
         inTabs = true;
+    }
+
+    /** Somebody's profile; tab 0 stories, 1 music, 2 gifts. */
+    public static VektorProfileActivity of(long userId, int tab) {
+        VektorProfileActivity f = new VektorProfileActivity(MAIN, null, null);
+        f.userId = userId;
+        f.tab = tab;
+        return f;
+    }
+
+    private long owner() {
+        return userId != 0 ? userId : VektorData.myId();
+    }
+
+    private boolean mine() {
+        return owner() == VektorData.myId();
+    }
+
+    private static final int[] EVENTS = {NotificationCenter.storiesListUpdated, NotificationCenter.musicListLoaded,
+            NotificationCenter.userInfoDidLoad, NotificationCenter.messagePlayingDidStart,
+            NotificationCenter.messagePlayingPlayStateChanged, NotificationCenter.messagePlayingDidReset};
+
+    @Override
+    public boolean onFragmentCreate() {
+        for (int event : EVENTS) {
+            NotificationCenter.getInstance(currentAccount).addObserver(this, event);
+        }
+        return super.onFragmentCreate();
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        for (int event : EVENTS) {
+            NotificationCenter.getInstance(currentAccount).removeObserver(this, event);
+        }
+        super.onFragmentDestroy();
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (content == null) {
+            return;
+        }
+        if (id == NotificationCenter.userInfoDidLoad) {
+            showBio();
+        } else if (id == NotificationCenter.storiesListUpdated) {
+            if (tab == 0) {
+                showTab(content.getContext());
+            }
+        } else if (tab == 1) {
+            showTab(content.getContext());
+        }
+    }
+
+    @Override
+    public void onBecomeFullyVisible() {
+        super.onBecomeFullyVisible();
+        if (mode == MAIN && content != null && !shownLook.equals(lookKey())) {
+            rebuild(content.getContext());
+        }
+    }
+
+    private String lookKey() {
+        VektorData.Look l = VektorData.myLook();
+        return accent() + " " + l.emoji + " " + l.color + " " + l.color2 + " " + l.frame + " " + VektorData.isPremium();
     }
 
     private VektorProfileActivity(int mode, String listName, String listTitle) {
@@ -62,10 +153,12 @@ public class VektorProfileActivity extends VektorFragment {
     @Override
     public View createView(Context context) {
         String title = mode == PREMIUM ? "Vektor Premium" : mode == NEWS ? "Yangiliklar" : mode == CHANNELS ? "Kanallarim" : mode == LIST ? listTitle
-                : mode == DESIGN ? "Profil dizayni" : mode == EMOJI ? "Vektor belgilari" : mode == FEED ? "Mening lentam" : mode == REPORT ? "Haftalik hisobot" : mode == OFFLINE ? "Oflayn to'plam" : "Profil";
+                : mode == DESIGN ? "Profil dizayni" : mode == MENU ? "Menyu" : mode == EMOJI ? "Vektor belgilari" : mode == FEED ? "Mening lentam" : mode == REPORT ? "Haftalik hisobot" : mode == OFFLINE ? "Oflayn to'plam" : "Profil";
         page = page(context, title);
         if (mode == MAIN) {
-            buildMain(context);
+            rebuild(context);
+        } else if (mode == MENU) {
+            buildMenu(context);
         } else if (mode == PREMIUM) {
             buildPremium(context);
         } else if (mode == NEWS) {
@@ -88,41 +181,408 @@ public class VektorProfileActivity extends VektorFragment {
         return fragmentView;
     }
 
-    private void buildMain(Context context) {
-        TLRPC.User user = UserConfig.getInstance(currentAccount).getCurrentUser();
+    private void rebuild(Context context) {
+        shownLook = lookKey();
+        page.removeAllViews();
+        long id = owner();
+        TLRPC.User user = mine() ? UserConfig.getInstance(currentAccount).getCurrentUser() : MessagesController.getInstance(currentAccount).getUser(id);
+        String name = user == null ? "Foydalanuvchi" : ContactsController.formatName(user.first_name, user.last_name);
+
+        LinearLayout top = new LinearLayout(context);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(VektorArt.image(context, "coin"), new LinearLayout.LayoutParams(dp(30), dp(30)));
+        TextView logo = label(context, "Vektor", 21, TEXT);
+        logo.setTypeface(AndroidUtilities.bold());
+        logo.setPadding(dp(8), 0, 0, 0);
+        top.addView(logo, new LinearLayout.LayoutParams(0, -2, 1));
+        if (mine()) {
+            top.addView(corner(context, R.drawable.msg_notifications, "Yangiliklar", v -> open(NEWS)));
+            top.addView(corner(context, R.drawable.msg_settings, "Menyu", v -> open(MENU)));
+        }
+        page.addView(top, new LinearLayout.LayoutParams(-1, dp(44)));
+
+        head(context, user, name, id);
+
+        LinearLayout cards = new LinearLayout(context);
+        giftCount = label(context, gifts == null ? "..." : gifts.size() + " ta", 13, HINT);
+        if (mine()) {
+            balance = label(context, "...", 18, TEXT);
+            balance.setTypeface(AndroidUtilities.bold());
+            cards.addView(card(context, "coin", balance, label(context, "Tanga", 13, HINT), v -> VektorGifts.sheet(this, 0, "")), cardParams(false));
+            VektorData.document("wallets/" + id, (doc, error) -> balance.setText(error != null ? "-" : doc.optString("coins", "0")));
+        }
+        TextView giftsTitle = label(context, "Sovg'alar", 16, TEXT);
+        giftsTitle.setTypeface(AndroidUtilities.bold());
+        cards.addView(card(context, "g/1", giftsTitle, giftCount, v -> select(context, 2)), cardParams(mine()));
+        if (!mine()) {
+            TextView send = label(context, "Yuborish", 16, TEXT);
+            send.setTypeface(AndroidUtilities.bold());
+            cards.addView(card(context, "g/0", send, label(context, "Sovg'a", 13, HINT), v -> VektorGifts.sheet(this, id, name)), cardParams(true));
+        }
+        LinearLayout.LayoutParams cardsParams = new LinearLayout.LayoutParams(-1, dp(72));
+        cardsParams.topMargin = dp(14);
+        page.addView(cards, cardsParams);
+
+        tabs = new LinearLayout(context);
+        tabs.setBackground(round(CARD, 16));
+        LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, dp(48));
+        tabsParams.topMargin = dp(12);
+        page.addView(tabs, tabsParams);
+        content = column(context);
+        page.addView(content, new LinearLayout.LayoutParams(-1, -2));
+        select(context, tab);
+
+        VektorData.document("gifts/" + id, (doc, error) -> {
+            giftsError = error != null && !error.contains("404") ? error : null;
+            gifts = VektorGifts.parse(doc.optString("list"));
+            giftCount.setText(gifts.size() + " ta");
+            if (tab == 2) {
+                showTab(context);
+            }
+        });
+        if (mine()) {
+            VektorData.refreshPremium(null);
+        }
+    }
+
+    private View corner(Context context, int icon, String name, View.OnClickListener click) {
+        ImageView view = new ImageView(context);
+        view.setImageResource(icon);
+        view.setColorFilter(TEXT);
+        view.setScaleType(ImageView.ScaleType.CENTER);
+        view.setContentDescription(name);
+        view.setOnClickListener(click);
+        view.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        return view;
+    }
+
+    private void head(Context context, TLRPC.User user, String name, long id) {
+        FrameLayout head = new FrameLayout(context);
+        ImageView cover = VektorArt.image(context, "cover");
+        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        cover.setClipToOutline(true);
+        cover.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(22));
+            }
+        });
+        head.addView(cover, new FrameLayout.LayoutParams(-1, dp(180)));
+
         FrameLayout ring = new FrameLayout(context);
-        VektorData.Look mine = VektorData.myLook();
-        boolean premium = VektorData.isPremium();
-        ring.setBackground(frame(premium ? mine.frame : 0, premium));
+        ring.setBackground(frame(0, true));
         BackupImageView avatar = new BackupImageView(context);
-        avatar.setRoundRadius(dp(42));
+        avatar.setRoundRadius(dp(55));
         if (user != null) {
             avatar.setForUserOrChat(user, new AvatarDrawable(user));
         }
-        ring.addView(avatar, new FrameLayout.LayoutParams(dp(84), dp(84), Gravity.CENTER));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(92), dp(92));
-        lp.gravity = Gravity.CENTER_HORIZONTAL;
-        LinearLayout header = column(context);
-        header.setPadding(dp(10), dp(16), dp(10), dp(12));
-        header.setBackground(cover(premium ? mine : new VektorData.Look(), 22));
-        header.addView(ring, lp);
-        page.addView(header, new LinearLayout.LayoutParams(-1, -2));
-        LinearLayout name = new LinearLayout(context);
-        name.setGravity(Gravity.CENTER);
-        name.addView(label(context, user == null ? "" : user.first_name, 19, TEXT));
-        if (VektorEmoji.valid(mine.emoji) && (mine.emoji < VektorEmoji.FREE || premium)) {
-            VektorEmoji badge = new VektorEmoji(context, mine.emoji);
-            badge.setOnClickListener(v -> open(EMOJI));
-            LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(VektorEmoji.widthFor(mine.emoji, dp(34)), dp(34));
-            badgeParams.leftMargin = dp(6);
-            name.addView(badge, badgeParams);
-        }
-        header.addView(name, new LinearLayout.LayoutParams(-1, -2));
-        TextView id = label(context, "ID: " + VektorData.myId() + "  (nusxalash)", 13, HINT);
-        id.setGravity(Gravity.CENTER);
-        id.setOnClickListener(v -> copyId());
-        header.addView(id);
+        ring.addView(avatar, new FrameLayout.LayoutParams(dp(110), dp(110), Gravity.CENTER));
+        head.addView(ring, new FrameLayout.LayoutParams(dp(118), dp(118), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        page.addView(head, new LinearLayout.LayoutParams(-1, dp(214)));
 
+        LinearLayout nameLine = new LinearLayout(context);
+        nameLine.setGravity(Gravity.CENTER);
+        TextView title = label(context, name, 26, TEXT);
+        title.setTypeface(AndroidUtilities.bold());
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setMaxWidth(AndroidUtilities.displaySize.x - dp(120));
+        nameLine.addView(title);
+        nameLine.setPadding(0, dp(8), 0, 0);
+        page.addView(nameLine, new LinearLayout.LayoutParams(-1, -2));
+        VektorData.look(id, (look, error) -> {
+            if (VektorEmoji.valid(look.emoji)) {
+                VektorEmoji badge = new VektorEmoji(context, look.emoji);
+                badge.setOnClickListener(v -> {
+                    if (mine()) {
+                        open(EMOJI);
+                    } else {
+                        VektorEmoji.sheet(this, look.emoji, id);
+                    }
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(VektorEmoji.widthFor(look.emoji, dp(32)), dp(32));
+                lp.leftMargin = dp(6);
+                nameLine.addView(badge, lp);
+            }
+            // Premium decoration: the owner's own colors and avatar ring
+            if (look.color != 0 || look.color2 != 0) {
+                cover.setImageDrawable(cover(look, 22));
+                cover.setScaleType(ImageView.ScaleType.FIT_XY);
+            }
+            if (look.frame != 0) {
+                ring.setBackground(frame(look.frame, true));
+            }
+        });
+
+        String username = user == null ? null : UserObject.getPublicUsername(user);
+        TextView handle = label(context, username != null ? "@" + username : "ID: " + id, 15, HINT);
+        handle.setGravity(Gravity.CENTER);
+        handle.setOnClickListener(v -> {
+            AndroidUtilities.addToClipboard(username != null ? "@" + username : String.valueOf(id));
+            toast("Nusxalandi");
+        });
+        page.addView(handle);
+
+        bio = label(context, "", 15, TEXT);
+        bio.setGravity(Gravity.CENTER);
+        bio.setPadding(dp(16), dp(6), dp(16), 0);
+        page.addView(bio);
+        showBio();
+        if (user != null) {
+            MessagesController.getInstance(currentAccount).loadFullUser(user, classGuid, false);
+        }
+
+        TextView online = label(context, "", 13, 0xFF9BE08A);
+        online.setGravity(Gravity.CENTER);
+        online.setPadding(0, dp(6), 0, 0);
+        online.setText(mine() ? "\u25CF  Onlayn" : user == null ? "" : LocaleController.formatUserStatus(currentAccount, user));
+        page.addView(online);
+    }
+
+    private void showBio() {
+        TLRPC.UserFull full = MessagesController.getInstance(currentAccount).getUserFull(owner());
+        String about = full == null ? null : full.about;
+        if (bio != null) {
+            bio.setText(about);
+            bio.setVisibility(about == null || about.length() == 0 ? View.GONE : View.VISIBLE);
+        }
+    }
+
+    private LinearLayout.LayoutParams cardParams(boolean second) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
+        lp.leftMargin = second ? dp(8) : 0;
+        return lp;
+    }
+
+    private View card(Context context, String picture, TextView title, TextView subtitle, View.OnClickListener click) {
+        LinearLayout card = new LinearLayout(context);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackground(round(CARD, 18));
+        card.setPadding(dp(12), 0, dp(8), 0);
+        card.addView(VektorArt.image(context, picture), new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout texts = column(context);
+        texts.setPadding(dp(10), 0, 0, 0);
+        title.setSingleLine(true);
+        subtitle.setSingleLine(true);
+        texts.addView(title);
+        texts.addView(subtitle);
+        card.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+        card.setOnClickListener(click);
+        return card;
+    }
+
+    private void select(Context context, int index) {
+        tab = index;
+        tabs.removeAllViews();
+        String[] names = {"Hikoyalar", "Musiqa", "Sovg'alar"};
+        for (int i = 0; i < names.length; i++) {
+            int which = i;
+            LinearLayout cell = column(context);
+            cell.setGravity(Gravity.CENTER);
+            TextView t = label(context, names[i], 15, i == tab ? TEXT : HINT);
+            t.setTypeface(AndroidUtilities.bold());
+            t.setGravity(Gravity.CENTER);
+            cell.addView(t, new LinearLayout.LayoutParams(-1, 0, 1));
+            View line = new View(context);
+            line.setBackground(round(i == tab ? accent() : 0, 2));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(64), dp(3));
+            cell.addView(line, lp);
+            cell.setOnClickListener(v -> select(context, which));
+            tabs.addView(cell, new LinearLayout.LayoutParams(0, -1, 1));
+        }
+        showTab(context);
+    }
+
+    private void showTab(Context context) {
+        content.removeAllViews();
+        if (tab == 0) {
+            showStories(context);
+        } else if (tab == 1) {
+            showMusic(context);
+        } else {
+            showGifts(context);
+        }
+    }
+
+    private void empty(Context context, String text) {
+        TextView t = label(context, text, 14, HINT);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(10), dp(28), dp(10), dp(12));
+        content.addView(t, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    /** Puts views into rows of three. */
+    private void grid(Context context, ArrayList<View> cells, int height) {
+        LinearLayout row = null;
+        for (int i = 0; i < cells.size() || i % 3 != 0; i++) {
+            if (i % 3 == 0) {
+                row = new LinearLayout(context);
+                content.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, height, 1);
+            lp.setMargins(dp(3), dp(6), dp(3), 0);
+            row.addView(i < cells.size() ? cells.get(i) : new View(context), lp);
+        }
+    }
+
+    // ---------- stories kept on the profile ----------
+
+    private void showStories(Context context) {
+        if (stories == null) {
+            stories = MessagesController.getInstance(currentAccount).getStoriesController()
+                    .getStoriesList(owner(), StoriesController.StoriesList.TYPE_PINNED);
+            stories.load(false, 30);
+        }
+        if (mine()) {
+            row(context, content, "\u2795 Hikoya joylash", v -> StoryRecorder.getInstance(getParentActivity(), currentAccount).open(null));
+        }
+        ArrayList<View> cells = new ArrayList<>();
+        for (MessageObject message : new ArrayList<>(stories.messageObjects)) {
+            TL_stories.StoryItem item = message.storyItem;
+            if (item != null) {
+                cells.add(storyCell(context, item));
+            }
+        }
+        if (cells.isEmpty()) {
+            empty(context, stories.isLoading() ? "Yuklanmoqda..." : mine()
+                    ? "Profilga qo'yilgan hikoyalar shu yerda ko'rinadi" : "Profilda hikoya yo'q");
+        } else {
+            grid(context, cells, dp(180));
+        }
+    }
+
+    private View storyCell(Context context, TL_stories.StoryItem item) {
+        FrameLayout cell = new FrameLayout(context);
+        cell.setBackground(round(CARD, 14));
+        BackupImageView picture = new BackupImageView(context);
+        picture.setRoundRadius(dp(14));
+        TLRPC.MessageMedia media = item.media;
+        if (media != null && media.photo != null) {
+            TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(media.photo.sizes, 320);
+            picture.setImage(ImageLocation.getForPhoto(size, media.photo), "120_180", (android.graphics.drawable.Drawable) null, item);
+        } else if (media != null && media.document != null) {
+            TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(media.document.thumbs, 320);
+            picture.setImage(ImageLocation.getForDocument(size, media.document), "120_180", (android.graphics.drawable.Drawable) null, item);
+        }
+        cell.addView(picture, new FrameLayout.LayoutParams(-1, -1));
+        TextView date = label(context, new SimpleDateFormat("dd.MM", Locale.US).format(new Date(item.date * 1000L)), 12, TEXT);
+        date.setBackground(round(0x99000000, 10));
+        date.setPadding(dp(7), dp(2), dp(7), dp(2));
+        FrameLayout.LayoutParams dateParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT);
+        dateParams.setMargins(dp(6), dp(6), 0, 0);
+        cell.addView(date, dateParams);
+        if (item.views != null) {
+            TextView views = label(context, "\uD83D\uDC41 " + LocaleController.formatShortNumber(item.views.views_count, null), 12, TEXT);
+            views.setShadowLayer(dp(3), 0, 0, 0xFF000000);
+            FrameLayout.LayoutParams viewsParams = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT);
+            viewsParams.setMargins(dp(8), 0, 0, dp(6));
+            cell.addView(views, viewsParams);
+        }
+        cell.setOnClickListener(v -> getOrCreateStoryViewer().open(getParentActivity(), item.id, stories, null));
+        return cell;
+    }
+
+    // ---------- music kept on the profile ----------
+
+    private void showMusic(Context context) {
+        if (music == null) {
+            music = new MessagesController.SavedMusicList(currentAccount, owner());
+            music.load();
+        }
+        for (MessageObject message : music.list) {
+            content.addView(song(context, message));
+        }
+        if (music.list.isEmpty()) {
+            empty(context, music.loading ? "Yuklanmoqda..." : "Profilda musiqa yo'q");
+        }
+        if (mine()) {
+            row(context, content, "\uD83C\uDFB5 Musiqa qo'shish", v -> {
+                toast("Qo'shiqni shu yerga yuboring, keyin uni bosib ijro eting va pleyerdagi \u22EE menyudan profilga qo'shing");
+                Bundle args = new Bundle();
+                args.putLong("user_id", VektorData.myId());
+                presentFragment(new ChatActivity(args));
+            });
+        }
+    }
+
+    private View song(Context context, MessageObject message) {
+        boolean playing = MediaController.getInstance().isPlayingMessage(message) && !MediaController.getInstance().isMessagePaused();
+        LinearLayout row = new LinearLayout(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(round(CARD, 16));
+        row.setPadding(dp(10), dp(8), dp(10), dp(8));
+        TextView note = label(context, "\u266B", 22, TEXT);
+        note.setGravity(Gravity.CENTER);
+        note.setBackground(round(soft(), 12));
+        row.addView(note, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout texts = column(context);
+        texts.setPadding(dp(12), 0, dp(8), 0);
+        TextView title = label(context, message.getMusicTitle(), 15, playing ? accent() : TEXT);
+        title.setTypeface(AndroidUtilities.bold());
+        title.setSingleLine(true);
+        TextView author = label(context, message.getMusicAuthor(), 13, HINT);
+        author.setSingleLine(true);
+        texts.addView(title);
+        texts.addView(author);
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(label(context, AndroidUtilities.formatShortDuration((int) message.getDuration()), 13, HINT));
+        TextView play = label(context, playing ? "\u275A\u275A" : "\u25B6", 15, TEXT);
+        play.setGravity(Gravity.CENTER);
+        play.setBackground(round(playing ? accent() : 0x22FFFFFF, 20));
+        LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(dp(40), dp(40));
+        playParams.leftMargin = dp(10);
+        row.addView(play, playParams);
+        row.setOnClickListener(v -> {
+            MediaController player = MediaController.getInstance();
+            if (player.isPlayingMessage(message) && !player.isMessagePaused()) {
+                player.pauseMessage(message);
+            } else if (player.isPlayingMessage(message)) {
+                player.playMessage(message);
+            } else {
+                player.setPlaylist(new ArrayList<>(music.list), message, 0, false, null);
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(8);
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    // ---------- received gifts, visible to everyone ----------
+
+    private void showGifts(Context context) {
+        if (gifts == null || gifts.isEmpty()) {
+            empty(context, gifts == null ? "Yuklanmoqda..." : giftsError != null ? "Yuklanmadi" : "Hali sovg'a yo'q");
+            return;
+        }
+        long id = owner();
+        TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(id);
+        String name = user == null ? "Foydalanuvchi" : user.first_name;
+        ArrayList<View> cells = new ArrayList<>();
+        for (VektorGifts.Received gift : gifts) {
+            LinearLayout cell = column(context);
+            cell.setGravity(Gravity.CENTER);
+            cell.setBackground(round(CARD, 16));
+            cell.addView(VektorArt.image(context, "g/" + gift.gift), new LinearLayout.LayoutParams(dp(78), dp(78)));
+            LinearLayout from = new LinearLayout(context);
+            from.setGravity(Gravity.CENTER);
+            from.setPadding(dp(6), dp(6), dp(6), 0);
+            from.addView(VektorGifts.avatar(context, gift.fromId, gift.from, 20), new LinearLayout.LayoutParams(dp(20), dp(20)));
+            TextView who = label(context, gift.from.length() > 0 ? gift.from : "Kimdir", 12, TEXT);
+            who.setSingleLine(true);
+            who.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            who.setPadding(dp(5), 0, 0, 0);
+            from.addView(who);
+            cell.addView(from);
+            cell.setOnClickListener(v -> VektorGifts.detail(this, gift, id, name));
+            cells.add(cell);
+        }
+        grid(context, cells, dp(122));
+    }
+
+    // ---------- the menu behind the gear ----------
+
+    private void buildMenu(Context context) {
         row(context, page, "\u2795 Video joylash", v -> presentFragment(new VektorUploadActivity()));
         row(context, page, "\uD83D\uDCE2 Kanallarim, kanal ulash va statistika", v -> open(CHANNELS));
         row(context, page, "\uD83D\uDD16 Saqlanganlar", v -> openList("saved", "Saqlanganlar"));
@@ -142,7 +602,7 @@ public class VektorProfileActivity extends VektorFragment {
         row(context, page, "\uD83C\uDFA8 Rang tanlash", v -> pickColor());
         row(context, page, "\uD83D\uDE0E Vektor belgisi (100 ta)", v -> open(EMOJI));
         row(context, page, "\uD83D\uDDBC Profil dizayni (Premium)", v -> open(DESIGN));
-        row(context, page, "\uD83E\uDE99 Tanga va sovg'alar", v -> presentFragment(VektorGifts.of(VektorData.myId(), "")));
+        row(context, page, "\uD83C\uDF81 Sovg'alarim", v -> presentFragment(of(VektorData.myId(), 2)));
         row(context, page, "\uD83C\uDFAF Mening lentam (Premium)", v -> open(FEED));
         row(context, page, "\uD83D\uDCCA Haftalik hisobot (Premium)", v -> open(REPORT));
         row(context, page, "\uD83D\uDCE5 Oflayn to'plam", v -> open(OFFLINE));
@@ -162,7 +622,6 @@ public class VektorProfileActivity extends VektorFragment {
             presentFragment(new ContactsActivity(args));
         });
         row(context, page, "\u2699\uFE0F Sozlamalar", v -> presentFragment(new SettingsActivity(new Bundle())));
-        VektorData.refreshPremium(null);
     }
 
     private void toggle(Context context, String key, boolean byDefault, String name) {
@@ -455,26 +914,59 @@ public class VektorProfileActivity extends VektorFragment {
             page.removeAllViews();
             titleView.setTextColor(accent());
             page.addView(titleView);
-            buildMain(context);
+            buildMenu(context);
         });
     }
 
     private void buildPremium(Context context) {
-        TextView state = label(context, "", 16, TEXT);
+        ImageView crown = VektorArt.image(context, "g/7");
+        page.addView(crown, new LinearLayout.LayoutParams(-1, dp(170)));
+        TextView state = label(context, "", 15, HINT);
+        state.setGravity(Gravity.CENTER);
+        state.setPadding(0, dp(4), 0, dp(8));
         page.addView(state);
         Runnable update = () -> state.setText(VektorData.isPremium()
-                ? "\uD83D\uDC8E Faol: " + new SimpleDateFormat("dd.MM.yyyy", Locale.US).format(new Date(VektorData.premiumUntil())) + " gacha"
-                : "Sizda hali Premium yo'q");
+                ? "Faol: " + new SimpleDateFormat("dd.MM.yyyy", Locale.US).format(new Date(VektorData.premiumUntil())) + " gacha"
+                : "Ko'proq imkoniyatlar siz uchun");
         update.run();
         VektorData.refreshPremium(update);
-        TextView info = label(context, "\nKanal egalariga:\n\u2022 videolar ko'proq tavsiya qilinadi\n\u2022 videoni qadash\n\u2022 rejalashtirib joylash\n\u2022 o'z muqovasi\n\n"
-                + "\u2022 profil va kanal sahifasi dizayni\n\u2022 ko'rishlar grafigi\n\nHammaga:\n\u2022 95 ta qo'shimcha belgi (Vektor belgisi ham)\n\u2022 o'z belgingiz bilan like yomg'iri va ochilish ekrani\n\u2022 videoga xatcho'p va izoh\n\u2022 A-B takrorlash\n\u2022 oflayn to'plam\n\u2022 mening lentam\n\u2022 haftalik hisobot\n\u2022 fonda ovoz\n\u2022 maxsus ranglar va profil ramkasi\n\u2022 uyqu taymeri\n", 15, HINT);
-        page.addView(info);
-        row(context, page, "Premium olish (ID nusxalanadi va yozishma ochiladi)", v -> {
+        benefit(context, "b/0", "Premium belgilar", "Ismingiz yonida 95 ta qo'shimcha belgi va emoji");
+        benefit(context, "b/11", "Profil dizayni", "O'z ranglaringiz va avatar ramkasi");
+        benefit(context, "b/16", "Kanalingiz o'ssin", "Ko'proq tavsiya, videoni qadash, rejali joylash, muqova, grafik");
+        benefit(context, "b/6", "Qulayliklar", "Oflayn to'plam, fonda ovoz, uyqu taymeri, A-B takrorlash, xatcho'p");
+        benefit(context, "b/9", "Sizga moslab", "Mening lentam va haftalik hisobot");
+        TextView buy = button(context, "\uD83D\uDC8E Premium olish", true, v -> {
             copyId();
             MessagesController.getInstance(currentAccount).openByUserName(VektorData.SUPPORT_USERNAME, this, 1);
         });
+        buy.setTextSize(17);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(16);
+        page.addView(buy, lp);
+        TextView hint = label(context, "ID nusxalanadi va yozishma ochiladi", 12, HINT);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, dp(6), 0, 0);
+        page.addView(hint);
         row(context, page, "Holatni yangilash", v -> VektorData.refreshPremium(update));
+    }
+
+    private void benefit(Context context, String picture, String title, String text) {
+        TextView t = label(context, title, 15, TEXT);
+        t.setTypeface(AndroidUtilities.bold());
+        TextView d = label(context, text, 13, HINT);
+        LinearLayout card = new LinearLayout(context);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackground(round(CARD, 18));
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        card.addView(VektorArt.image(context, picture), new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout texts = column(context);
+        texts.setPadding(dp(12), 0, 0, 0);
+        texts.addView(t);
+        texts.addView(d);
+        card.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(8);
+        page.addView(card, lp);
     }
 
     private void buildNews(Context context) {

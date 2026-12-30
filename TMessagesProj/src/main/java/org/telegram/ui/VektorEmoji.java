@@ -6,7 +6,6 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -30,15 +29,6 @@ public class VektorEmoji extends View {
 
     public static final int FREE = 5;
     public static final int VEKTOR = 5;
-
-    private static class Layer {
-        boolean stroke;
-        int color1, color2;
-        float width;
-        Path path;
-    }
-
-    private static final Layer[][] cache = new Layer[VektorEmojiData.PICTURES][];
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int id;
@@ -81,7 +71,9 @@ public class VektorEmoji extends View {
         }
         float size = isWord(id) ? Math.min(getWidth() / 2.4f, getHeight()) : Math.min(getWidth(), getHeight());
         draw(canvas, paint, id, getWidth() / 2f, getHeight() / 2f, size * 0.96f, SystemClock.uptimeMillis() + shift);
-        postInvalidateDelayed(40);
+        if (isWord(id)) {
+            postInvalidateDelayed(40);
+        }
     }
 
     /** Draws badge id centred at cx, cy with the given height; time moves a light over it. */
@@ -97,33 +89,9 @@ public class VektorEmoji extends View {
             paint.setAlpha(alpha);
             return;
         }
-        canvas.scale(size / 100f, size / 100f);
-        canvas.translate(-50, -50);
-        for (Layer l : layers(id)) {
-            paint.setStyle(l.stroke ? Paint.Style.STROKE : Paint.Style.FILL);
-            paint.setStrokeWidth(l.width);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setStrokeJoin(Paint.Join.ROUND);
-            paint.setColor(l.color1);
-            paint.setAlpha(alpha);
-            if (l.color1 != l.color2) {
-                RectF b = new RectF();
-                l.path.computeBounds(b, true);
-                paint.setShader(new LinearGradient(0, b.top, 0, b.bottom, l.color1, l.color2, Shader.TileMode.CLAMP));
-            } else {
-                paint.setShader(null);
-            }
-            canvas.drawPath(l.path, paint);
-        }
         paint.setShader(null);
-        if (phase < 1f) {
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(3f);
-            paint.setColor(0xFFFFFFFF);
-            paint.setAlpha((int) (alpha * 0.9f * Math.sin(phase * Math.PI)));
-            canvas.drawArc(new RectF(5, 5, 95, 95), 130 + phase * 270, 38, false, paint);
-        }
-        paint.setAlpha(alpha);
+        paint.setStyle(Paint.Style.FILL);
+        VektorArt.draw(canvas, paint, "b/" + id, 0, 0, size);
         canvas.restore();
     }
 
@@ -221,25 +189,6 @@ public class VektorEmoji extends View {
         }
     }
 
-    private static Layer[] layers(int id) {
-        if (cache[id] == null) {
-            String[] specs = VektorEmojiData.layers(id);
-            Layer[] out = new Layer[specs.length];
-            for (int i = 0; i < specs.length; i++) {
-                String[] p = specs[i].split(";");
-                Layer l = new Layer();
-                l.stroke = "S".equals(p[0]);
-                l.color1 = Color.parseColor("#" + p[1]);
-                l.color2 = Color.parseColor("#" + p[2]);
-                l.width = Float.parseFloat(p[3]);
-                l.path = path(p[4]);
-                out[i] = l;
-            }
-            cache[id] = out;
-        }
-        return cache[id];
-    }
-
     /** SVG path data with absolute M, L, C, Q and Z only. */
     static Path path(String data) {
         Path path = new Path();
@@ -304,7 +253,7 @@ public class VektorEmoji extends View {
         if (ownerId > 0 && ownerId != VektorData.myId()) {
             TextView gift = VektorFragment.button(context, "\uD83C\uDF81 Sovg'a yuborish va sovg'alari", false, v -> {
                 dialog.dismiss();
-                f.presentFragment(VektorGifts.of(ownerId, ""));
+                f.presentFragment(VektorProfileActivity.of(ownerId, 2));
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.topMargin = dp(8);

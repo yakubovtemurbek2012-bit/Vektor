@@ -80,25 +80,25 @@ public class VektorHoliday extends View {
     // used while the admin's list is empty; the admin panel has the same list
     // pictures are indexes in VektorEmojiData
     private static final Holiday[] DEFAULTS = {
-            new Holiday("12-31", "Yangi yil muborak!", SNOW, 48, 49),
-            new Holiday("01-14", "Vatan himoyachilari kuni muborak!", STARS, 51, -1),
-            new Holiday("02-09", "Navoiy tavalludi kuni muborak!", PETALS, 27, 4),
-            new Holiday("03-08", "8-mart muborak!", PETALS, 4, -1),
-            new Holiday("03-21", "Navro'z muborak!", PETALS, 4, -1),
-            new Holiday("04-09", "Amir Temur tavalludi kuni muborak!", STARS, 9, -1),
-            new Holiday("04-22", "Yer kuni muborak!", RISING, 52, -1),
-            new Holiday("04-23", "Kitob kuni muborak!", RISING, 27, -1),
-            new Holiday("05-09", "Xotira va qadrlash kuni", STARS, 10, -1),
-            new Holiday("06-01", "Bolalar kuni muborak!", BALLOONS, 32, -1),
-            new Holiday("06-30", "Yoshlar kuni muborak!", CONFETTI, 29, -1),
-            new Holiday("09-01", "Mustaqillik kuni muborak!", FIREWORKS, 9, -1),
-            new Holiday("09-02", "Bilim kuni muborak!", RISING, 53, 27),
-            new Holiday("09-13", "Dasturchilar kuni muborak!", CODE, 43, -1),
-            new Holiday("10-01", "O'qituvchilar kuni muborak!", PETALS, 4, -1),
-            new Holiday("10-21", "O'zbek tili bayrami muborak!", RISING, 27, -1),
-            new Holiday("12-08", "Konstitutsiya kuni muborak!", CONFETTI, 27, -1),
+            new Holiday("12-31", "Yangi yil muborak!", SNOW, 10, 2),
+            new Holiday("01-14", "Vatan himoyachilari kuni muborak!", STARS, 3, -1),
+            new Holiday("02-09", "Navoiy tavalludi kuni muborak!", PETALS, 11, 7),
+            new Holiday("03-08", "8-mart muborak!", PETALS, 7, -1),
+            new Holiday("03-21", "Navro'z muborak!", PETALS, 7, -1),
+            new Holiday("04-09", "Amir Temur tavalludi kuni muborak!", STARS, 0, -1),
+            new Holiday("04-22", "Yer kuni muborak!", RISING, 1, -1),
+            new Holiday("04-23", "Kitob kuni muborak!", RISING, 11, -1),
+            new Holiday("05-09", "Xotira va qadrlash kuni", STARS, 4, -1),
+            new Holiday("06-01", "Bolalar kuni muborak!", BALLOONS, 58, -1),
+            new Holiday("06-30", "Yoshlar kuni muborak!", CONFETTI, 16, -1),
+            new Holiday("09-01", "Mustaqillik kuni muborak!", FIREWORKS, 0, -1),
+            new Holiday("09-02", "Bilim kuni muborak!", RISING, 8, 11),
+            new Holiday("09-13", "Dasturchilar kuni muborak!", CODE, 6, -1),
+            new Holiday("10-01", "O'qituvchilar kuni muborak!", PETALS, 7, -1),
+            new Holiday("10-21", "O'zbek tili bayrami muborak!", RISING, 11, -1),
+            new Holiday("12-08", "Konstitutsiya kuni muborak!", CONFETTI, 11, -1),
     };
-    private static final Holiday BIRTHDAY = new Holiday("01-01", "Tug'ilgan kuningiz muborak!", BALLOONS, 54, -1);
+    private static final Holiday BIRTHDAY = new Holiday("01-01", "Tug'ilgan kuningiz muborak!", BALLOONS, 10, -1);
 
     private static boolean checked;
 

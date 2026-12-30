@@ -32,8 +32,7 @@ public class VektorText {
     private static final String PREFIX = "https://t.me/" + VektorData.SUPPORT_USERNAME + "?ve=";
 
     // what other apps show for the picture badges, in the order of VektorEmojiData
-    private static final String[] PLAIN = ("⚡ ⭐ ❤ 🍎 🌷 ✌ 👑 💎 🍒 🕌 🔥 🎓 ☁ 🦅 🫖 🍈 💘 🌌 🍇 🫐 🍉 🍞 🍵 🍚 🥟 🎸 🥁 📚 ✏ 🚀 "
-            + "☄ 🌙 ☀ ⛰ 🌊 🌳 🦋 🐟 🐱 🦉 🐫 🕊 🪐 💻 🎮 🎧 🏆 🎁 🎄 ❄ ⚛ 🛡 🌍 🔔 🎂 🔑 🧭 🎤 📷 🌀").split(" ");
+    private static final String[] PLAIN = "👑 💎 ⭐ 🛡 🔥 ✌ ⚡ 💜 🏅 🏆 🎁 🌟 💝 🔮 👑 🛡 🚀 👑 🐾 🎖 👑 🦅 ⭐ 🕊 👑 🙂 😄 😊 😉 😍 😘 😎 😐 🙁 😢 😭 😠 😮 🤨 😴 😌 🤩 😜 😏 😯 🤔 😈 ☺ 😵 🥳 💠 ⭐ ⚡ 💜 ✨ 🌙 👑 💎 ☀ 🔷".split(" ");
 
     public static class Span extends ReplacementSpan {
         private final int id;

@@ -22,8 +22,8 @@ import org.telegram.ui.ActionBar.BaseFragment;
 /** Shared look of the Vektor screens. */
 public abstract class VektorFragment extends BaseFragment implements MainTabsActivity.TabFragmentDelegate {
 
-    public static final int BG = 0xFF141018;
-    public static final int CARD = 0xFF1E1826;
+    public static final int BG = 0xFF07060C;
+    public static final int CARD = 0xFF14111D;
     public static final int TEXT = 0xFFFFFFFF;
     public static final int HINT = 0xFF9C93AB;
 
@@ -37,7 +37,7 @@ public abstract class VektorFragment extends BaseFragment implements MainTabsAct
     }
 
     public static int accent() {
-        return VektorData.prefs().getInt("accent", 0xFFA855F7);
+        return VektorData.prefs().getInt("accent", 0xFF8B22F0);
     }
 
     @Override

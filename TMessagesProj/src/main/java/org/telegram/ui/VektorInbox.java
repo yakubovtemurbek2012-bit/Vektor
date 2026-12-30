@@ -26,7 +26,7 @@ public class VektorInbox {
         void got(ArrayList<String[]> lines);
     }
 
-    // lines "gift \t sender"
+    // lines "gift \t sender \t sender id \t seconds"
     private static void load(Lines then) {
         long id = VektorData.myId();
         if (id == 0) {
@@ -42,7 +42,7 @@ public class VektorInbox {
             ArrayList<String[]> out = new ArrayList<>();
             for (String line : doc.optString("list").split("\n")) {
                 if (line.length() > 0) {
-                    out.add(line.split("\t", 2));
+                    out.add(line.split("\t"));
                 }
             }
             then.got(out);
