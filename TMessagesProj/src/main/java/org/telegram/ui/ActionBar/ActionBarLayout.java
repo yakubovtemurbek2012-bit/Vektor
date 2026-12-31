@@ -2060,6 +2060,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     public boolean presentFragment(NavigationParams params) {
+        // Vektor: everybody's profile is the Vektor profile
+        params.fragment = org.telegram.ui.VektorProfileActivity.replace(params.fragment);
         BaseFragment fragment = params.fragment;
         boolean removeLast = params.removeLast;
         boolean forceWithoutAnimation = params.noAnimation;

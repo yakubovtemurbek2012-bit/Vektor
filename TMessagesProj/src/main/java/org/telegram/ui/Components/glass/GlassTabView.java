@@ -262,6 +262,9 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         }
         imageView.setColorFilter(filter);
         textView.setTextColor(colorText);
+        if (vektorPlus) {
+            imageView.setColorFilter(new PorterDuffColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN));
+        }
     }
 
     @Override
@@ -495,6 +498,28 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     public void setLabel(CharSequence label) {
         textView.setText(label);
         requestLayout();
+    }
+
+    private boolean vektorPlus;
+
+    /** Vektor: the middle button is a big round one without a label. */
+    public void setVektorPlus(int color) {
+        vektorPlus = true;
+        textView.setVisibility(GONE);
+        imageView.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        imageView.setLayoutParams(LayoutHelper.createFrame(46, 46, Gravity.CENTER));
+        updateVektorPlus(color);
+    }
+
+    public void updateVektorPlus(int color) {
+        if (!vektorPlus) {
+            return;
+        }
+        android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
+        circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        circle.setColor(color);
+        imageView.setBackground(circle);
+        applyColors();
     }
 
     public static GlassTabView createAvatar(Context context, Theme.ResourcesProvider resourcesProvider, int currentAccount, @StringRes int stringRes) {

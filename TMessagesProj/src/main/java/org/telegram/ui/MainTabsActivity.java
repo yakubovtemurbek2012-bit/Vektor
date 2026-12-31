@@ -342,7 +342,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         if (tabsView != null) {
             for (int i = 0; i < tabsView.getChildCount(); i++) {
                 if (tabsView.getChildAt(i) instanceof GlassTabView) {
-                    ((GlassTabView) tabsView.getChildAt(i)).setAccent(VektorFragment.accent());
+                    GlassTabView view = (GlassTabView) tabsView.getChildAt(i);
+                    view.setAccent(tabs != null && view == tabs[INDEX_PROFILE] ? 0xFFFFC21A : VektorFragment.accent());
+                    view.updateVektorPlus(VektorFragment.accent());
                 }
             }
         }
@@ -419,6 +421,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             if (index == INDEX_CONTACTS) {
                 final GlassTabView plus = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.VEKTOR_PLUS, R.string.MainTabsChats);
                 plus.setLabel("Joylash");
+                plus.setVektorPlus(VektorFragment.accent());
                 plus.setOnClickListener(p -> presentFragment(new VektorUploadActivity()));
                 tabsView.addTabToIgnoreClick(plus);
                 tabsView.addView(plus);

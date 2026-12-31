@@ -13,6 +13,15 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.DialogObject;
+import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.UserConfig;
+import org.telegram.tgnet.TLObject;
+import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.ui.Components.AvatarDrawable;
+import org.telegram.ui.Stories.StoriesController;
+import org.telegram.ui.Stories.recorder.StoryRecorder;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.ImageLocation;
@@ -29,7 +38,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Long videos: cards, categories by hashtag, search. */
-public class VektorVideosActivity extends VektorFragment {
+public class VektorVideosActivity extends VektorFragment implements NotificationCenter.NotificationCenterDelegate {
 
     private final ArrayList<VektorData.Item> items = new ArrayList<>();
     private LinearLayout chips, cards;
@@ -90,10 +99,130 @@ public class VektorVideosActivity extends VektorFragment {
         scroll.addView(chips);
         page.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
 
+        if (channel == null) {
+            HorizontalScrollView storyScroll = new HorizontalScrollView(context) {
+                @Override
+                public boolean onTouchEvent(android.view.MotionEvent e) {
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                    return super.onTouchEvent(e);
+                }
+            };
+            storyScroll.setHorizontalScrollBarEnabled(false);
+            stories = new LinearLayout(context);
+            storyScroll.addView(stories);
+            page.addView(storyScroll, 1, new LinearLayout.LayoutParams(-1, -2));
+            renderStories(context);
+        }
+
         cards = column(context);
         page.addView(cards, new LinearLayout.LayoutParams(-1, -2));
         load(context, false);
         return fragmentView;
+    }
+
+    // ---------- stories ----------
+
+    private LinearLayout stories;
+
+    @Override
+    public boolean onFragmentCreate() {
+        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.storiesUpdated);
+        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.storiesReadUpdated);
+        return super.onFragmentCreate();
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.storiesUpdated);
+        NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.storiesReadUpdated);
+        super.onFragmentDestroy();
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (stories != null) {
+            renderStories(stories.getContext());
+        }
+    }
+
+    private void renderStories(Context context) {
+        stories.removeAllViews();
+        StoriesController controller = MessagesController.getInstance(currentAccount).getStoriesController();
+        long me = UserConfig.getInstance(currentAccount).getClientUserId();
+        boolean own = controller.hasSelfStories();
+        stories.addView(story(context, me, "Hikoyam", own, own && controller.hasUnreadStories(me), () -> {
+            if (controller.hasSelfStories()) {
+                ArrayList<Long> ids = new ArrayList<>();
+                ids.add(me);
+                openStories(ids, 0);
+            } else {
+                record();
+            }
+        }));
+        ArrayList<Long> ids = new ArrayList<>();
+        for (TL_stories.PeerStories peer : controller.getDialogListStories()) {
+            long id = DialogObject.getPeerDialogId(peer.peer);
+            if (id != me) {
+                ids.add(id);
+            }
+        }
+        for (int i = 0; i < ids.size() && i < 60; i++) {
+            long id = ids.get(i);
+            int position = i;
+            TLRPC.User user = id > 0 ? MessagesController.getInstance(currentAccount).getUser(id) : null;
+            TLRPC.Chat chat = id < 0 ? MessagesController.getInstance(currentAccount).getChat(-id) : null;
+            String name = user != null ? user.first_name : chat != null ? chat.title : "";
+            stories.addView(story(context, id, name, true, controller.hasUnreadStories(id), () -> openStories(new ArrayList<>(ids), position)));
+        }
+    }
+
+    private View story(Context context, long id, String name, boolean has, boolean unread, Runnable click) {
+        LinearLayout cell = column(context);
+        cell.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        android.widget.FrameLayout circle = new android.widget.FrameLayout(context);
+        android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
+        ring.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        if (has) {
+            ring.setStroke(dp(2), unread ? accent() : 0xFF4A4456);
+        }
+        circle.setBackground(ring);
+        BackupImageView avatar = new BackupImageView(context);
+        avatar.setRoundRadius(dp(27));
+        TLObject peer = id > 0 ? MessagesController.getInstance(currentAccount).getUser(id) : MessagesController.getInstance(currentAccount).getChat(-id);
+        if (peer != null) {
+            AvatarDrawable drawable = new AvatarDrawable();
+            drawable.setInfo(currentAccount, peer);
+            avatar.setForUserOrChat(peer, drawable);
+        }
+        circle.addView(avatar, new android.widget.FrameLayout.LayoutParams(dp(54), dp(54), android.view.Gravity.CENTER));
+        if (id == UserConfig.getInstance(currentAccount).getClientUserId()) {
+            TextView plus = label(context, "+", 15, TEXT);
+            plus.setGravity(android.view.Gravity.CENTER);
+            plus.setIncludeFontPadding(false);
+            plus.setBackground(round(accent(), 11));
+            plus.setOnClickListener(v -> record());
+            circle.addView(plus, new android.widget.FrameLayout.LayoutParams(dp(22), dp(22), android.view.Gravity.RIGHT | android.view.Gravity.BOTTOM));
+        }
+        cell.addView(circle, new LinearLayout.LayoutParams(dp(62), dp(62)));
+        TextView title = label(context, name, 11, HINT);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setGravity(android.view.Gravity.CENTER);
+        title.setPadding(0, dp(3), 0, 0);
+        cell.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        cell.setOnClickListener(v -> click.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(68), -2);
+        lp.bottomMargin = dp(10);
+        cell.setLayoutParams(lp);
+        return cell;
+    }
+
+    private void openStories(ArrayList<Long> ids, int position) {
+        getOrCreateStoryViewer().open(getParentActivity(), null, ids, position, null, null, null, false);
+    }
+
+    private void record() {
+        StoryRecorder.getInstance(getParentActivity(), currentAccount).open(null);
     }
 
     private void load(Context context, boolean force) {
@@ -217,6 +346,7 @@ public class VektorVideosActivity extends VektorFragment {
             // my feed: chosen topics first, the order inside stays by date
             Collections.sort(ordered, (a, b) -> (VektorData.likesTopic(b.topic()) ? 1 : 0) - (VektorData.likesTopic(a.topic()) ? 1 : 0));
         }
+        LinearLayout row = null;
         for (VektorData.Item item : ordered) {
             if (topic >= 0 && item.topic() != topic) {
                 continue;
@@ -224,10 +354,22 @@ public class VektorVideosActivity extends VektorFragment {
             if (query.length() > 0 && !(item.caption() + " " + item.chat.title).toLowerCase(Locale.ROOT).contains(query)) {
                 continue;
             }
-            cards.addView(card(context, item));
+            if (shown % 2 == 0) {
+                row = new LinearLayout(context);
+                cards.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            }
+            View card = card(context, item);
+            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -1, 1);
+            cell.topMargin = dp(8);
+            cell.leftMargin = shown % 2 == 0 ? 0 : dp(8);
+            row.addView(card, cell);
             if (++shown >= 100) {
                 break;
             }
+        }
+        if (shown % 2 == 1) {
+            row.addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1));
+            ((LinearLayout.LayoutParams) row.getChildAt(1).getLayoutParams()).leftMargin = dp(8);
         }
         if (shown == 0) {
             TextView empty = label(context, items.isEmpty() ? "Video topilmadi. \"Yana yuklash\"ni bosing." : "Hech narsa topilmadi", 15, HINT);
@@ -293,10 +435,10 @@ public class VektorVideosActivity extends VektorFragment {
 
     private View card(Context context, VektorData.Item item) {
         LinearLayout card = column(context);
-        android.graphics.drawable.GradientDrawable background = round(CARD, 20);
+        android.graphics.drawable.GradientDrawable background = round(CARD, 14);
         background.setStroke(dp(1), soft());
         card.setBackground(background);
-        card.setPadding(dp(8), dp(8), dp(8), dp(10));
+        card.setPadding(dp(5), dp(5), dp(5), dp(8));
 
         BackupImageView image = new BackupImageView(context);
         image.setRoundRadius(dp(10));
@@ -304,7 +446,7 @@ public class VektorVideosActivity extends VektorFragment {
         if (size != null) {
             image.setImage(ImageLocation.getForDocument(size, item.doc), "400_225", (Drawable) null, item.msg);
         }
-        int width = AndroidUtilities.displaySize.x - dp(44);
+        int width = (AndroidUtilities.displaySize.x - dp(28 + 8)) / 2 - dp(10);
         android.widget.FrameLayout preview = new android.widget.FrameLayout(context);
         preview.addView(image, new android.widget.FrameLayout.LayoutParams(-1, -1));
         TextView length = label(context, VektorPlayerActivity.time(item.duration() * 1000L), 12, TEXT);
@@ -315,27 +457,26 @@ public class VektorVideosActivity extends VektorFragment {
         preview.addView(length, lengthParams);
         TextView play = label(context, "\u25B6", 18, TEXT);
         play.setGravity(android.view.Gravity.CENTER);
-        play.setBackground(round(0x88000000, 26));
-        preview.addView(play, new android.widget.FrameLayout.LayoutParams(dp(52), dp(52), android.view.Gravity.CENTER));
+        play.setBackground(round(0x88000000, 18));
+        preview.addView(play, new android.widget.FrameLayout.LayoutParams(dp(36), dp(36), android.view.Gravity.CENTER));
         card.addView(preview, new LinearLayout.LayoutParams(-1, width * 9 / 16));
 
-        TextView title = label(context, (item.premium ? "\u2B50 " : "") + item.title(), 16, TEXT);
-        title.setMaxLines(2);
+        TextView title = label(context, (item.premium ? "\u2B50 " : "") + item.title(), 13, TEXT);
+        title.setLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setPadding(dp(4), dp(8), 0, dp(2));
         card.addView(title);
 
         String date = new SimpleDateFormat("dd.MM.yyyy", Locale.US).format(new Date(item.msg.messageOwner.date * 1000L));
-        LinearLayout name = nameRow(context, item.chat.title, 13, TEXT, item.ownerId);
+        LinearLayout name = nameRow(context, item.chat.title, 12, TEXT, item.ownerId);
         name.setPadding(dp(4), 0, 0, 0);
         card.addView(name);
-        TextView sub = label(context, item.msg.messageOwner.views + " ko'rish \u00B7 " + date, 13, HINT);
+        TextView sub = label(context, item.msg.messageOwner.views + " ko'rish \u00B7 " + date, 11, HINT);
+        sub.setSingleLine(true);
         sub.setPadding(dp(4), 0, 0, 0);
         card.addView(sub);
 
         card.setOnClickListener(v -> presentFragment(new VektorPlayerActivity(item)));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(12);
-        card.setLayoutParams(lp);
         return card;
     }
 }

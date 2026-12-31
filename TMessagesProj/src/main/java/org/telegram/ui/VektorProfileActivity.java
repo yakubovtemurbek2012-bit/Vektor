@@ -75,6 +75,50 @@ public class VektorProfileActivity extends VektorFragment implements Notificatio
         return f;
     }
 
+    /** Telegram's profile of a person becomes the Vektor one; "Batafsil" asks for the old page. */
+    public static org.telegram.ui.ActionBar.BaseFragment replace(org.telegram.ui.ActionBar.BaseFragment f) {
+        if (!(f instanceof ProfileActivity)) {
+            return f;
+        }
+        Bundle a = f.getArguments();
+        if (a == null || a.getBoolean("vektor_full") || a.getBoolean("my_profile") || a.getBoolean("saved")
+                || a.getBoolean("open_gifts") || a.containsKey("reportReactionMessageId") || a.getLong("chat_id") != 0
+                || a.getLong("topic_id") != 0 || org.telegram.messenger.DialogObject.isEncryptedDialog(a.getLong("dialog_id"))) {
+            return f;
+        }
+        long id = a.getLong("user_id");
+        TLRPC.User user = id > 0 ? MessagesController.getInstance(f.getCurrentAccount()).getUser(id) : null;
+        if (user == null || user.bot || user.deleted || id == 777000 || id == UserObject.VERIFY) {
+            return f;
+        }
+        VektorProfileActivity profile = of(id, 0);
+        profile.setCurrentAccount(f.getCurrentAccount());
+        return profile;
+    }
+
+    private void write() {
+        if (getParentLayout() != null) {
+            java.util.List<org.telegram.ui.ActionBar.BaseFragment> stack = getParentLayout().getFragmentStack();
+            if (stack.size() > 1) {
+                org.telegram.ui.ActionBar.BaseFragment before = stack.get(stack.size() - 2);
+                if (before instanceof ChatActivity && ((ChatActivity) before).getDialogId() == owner()) {
+                    finishFragment();
+                    return;
+                }
+            }
+        }
+        Bundle args = new Bundle();
+        args.putLong("user_id", owner());
+        presentFragment(new ChatActivity(args));
+    }
+
+    private void details() {
+        Bundle args = new Bundle();
+        args.putLong("user_id", owner());
+        args.putBoolean("vektor_full", true);
+        presentFragment(new ProfileActivity(args));
+    }
+
     private long owner() {
         return userId != 0 ? userId : VektorData.myId();
     }
@@ -190,7 +234,11 @@ public class VektorProfileActivity extends VektorFragment implements Notificatio
 
         LinearLayout top = new LinearLayout(context);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(VektorArt.image(context, "coin"), new LinearLayout.LayoutParams(dp(30), dp(30)));
+        if (!inTabs) {
+            View back = corner(context, R.drawable.ic_ab_back, "Orqaga", v -> finishFragment());
+            top.addView(back);
+        }
+        top.addView(VektorArt.image(context, "b/5"), new LinearLayout.LayoutParams(dp(32), dp(32)));
         TextView logo = label(context, "Vektor", 21, TEXT);
         logo.setTypeface(AndroidUtilities.bold());
         logo.setPadding(dp(8), 0, 0, 0);
@@ -202,6 +250,15 @@ public class VektorProfileActivity extends VektorFragment implements Notificatio
         page.addView(top, new LinearLayout.LayoutParams(-1, dp(44)));
 
         head(context, user, name, id);
+
+        if (!mine()) {
+            LinearLayout actions = new LinearLayout(context);
+            actions.addView(button(context, "Xabar yozish", true, v -> write()), cardParams(false));
+            actions.addView(button(context, "Batafsil", false, v -> details()), cardParams(true));
+            LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(-1, dp(44));
+            actionsParams.topMargin = dp(12);
+            page.addView(actions, actionsParams);
+        }
 
         LinearLayout cards = new LinearLayout(context);
         giftCount = label(context, gifts == null ? "..." : gifts.size() + " ta", 13, HINT);
@@ -465,12 +522,22 @@ public class VektorProfileActivity extends VektorFragment implements Notificatio
             picture.setImage(ImageLocation.getForDocument(size, media.document), "120_180", (android.graphics.drawable.Drawable) null, item);
         }
         cell.addView(picture, new FrameLayout.LayoutParams(-1, -1));
-        TextView date = label(context, new SimpleDateFormat("dd.MM", Locale.US).format(new Date(item.date * 1000L)), 12, TEXT);
-        date.setBackground(round(0x99000000, 10));
-        date.setPadding(dp(7), dp(2), dp(7), dp(2));
+        LinearLayout age = new LinearLayout(context);
+        age.setGravity(Gravity.CENTER_VERTICAL);
+        age.setBackground(round(0x99000000, 14));
+        age.setPadding(dp(5), dp(3), dp(8), dp(3));
+        View circle = new View(context);
+        android.graphics.drawable.GradientDrawable ringShape = new android.graphics.drawable.GradientDrawable();
+        ringShape.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        ringShape.setStroke(dp(2), accent());
+        circle.setBackground(ringShape);
+        age.addView(circle, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        TextView date = label(context, age(item.date), 11, TEXT);
+        date.setPadding(dp(5), 0, 0, 0);
+        age.addView(date);
         FrameLayout.LayoutParams dateParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT);
         dateParams.setMargins(dp(6), dp(6), 0, 0);
-        cell.addView(date, dateParams);
+        cell.addView(age, dateParams);
         if (item.views != null) {
             TextView views = label(context, "\uD83D\uDC41 " + LocaleController.formatShortNumber(item.views.views_count, null), 12, TEXT);
             views.setShadowLayer(dp(3), 0, 0, 0xFF000000);
@@ -480,6 +547,20 @@ public class VektorProfileActivity extends VektorFragment implements Notificatio
         }
         cell.setOnClickListener(v -> getOrCreateStoryViewer().open(getParentActivity(), item.id, stories, null));
         return cell;
+    }
+
+    private static String age(int date) {
+        long seconds = Math.max(0, System.currentTimeMillis() / 1000 - date);
+        if (seconds < 3600) {
+            return Math.max(1, seconds / 60) + " daqiqa";
+        }
+        if (seconds < 86400) {
+            return seconds / 3600 + " soat";
+        }
+        if (seconds < 30 * 86400) {
+            return seconds / 86400 + " kun";
+        }
+        return new SimpleDateFormat("dd.MM.yy", Locale.US).format(new Date(date * 1000L));
     }
 
     // ---------- music kept on the profile ----------
